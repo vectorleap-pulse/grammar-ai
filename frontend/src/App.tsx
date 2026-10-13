@@ -8,7 +8,7 @@ import { SettingsDialog } from "@/components/SettingsDialog";
 import { HotkeysDialog } from "@/components/HotkeysDialog";
 import { ErrorDialog } from "@/components/ErrorDialog";
 import { useBootstrap } from "@/hooks/useBootstrap";
-import { api } from "@/lib/pywebview";
+import { api, JOB_CANCELLED_EVENT } from "@/lib/pywebview";
 import { cn } from "@/lib/utils";
 
 type TabName = "polish" | "translate" | "history";
@@ -38,6 +38,8 @@ export function App() {
       }
     };
     window.onUpdateAvailable = (version) => setUpdate({ version });
+    window.onJobCancelled = (kind) =>
+      window.dispatchEvent(new CustomEvent(JOB_CANCELLED_EVENT, { detail: kind }));
 
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
@@ -53,11 +55,15 @@ export function App() {
       document.removeEventListener("keydown", onKeyDown);
       delete window.onHotkeyCapture;
       delete window.onUpdateAvailable;
+      delete window.onJobCancelled;
     };
   }, [settingsOpen, hotkeysOpen, errorMessage]);
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden rounded-2xl border-2 bg-background" style={{ borderColor: "var(--window-border)" }}>
+    <div
+      className="flex h-screen flex-col overflow-hidden rounded-2xl border-2 bg-background"
+      style={{ borderColor: "var(--window-border)" }}
+    >
       <Titlebar
         appName={boot.appName}
         version={boot.version}

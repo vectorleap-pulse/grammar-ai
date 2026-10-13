@@ -1,4 +1,4 @@
-import { forwardRef, useImperativeHandle, useState } from "react";
+import { forwardRef, useImperativeHandle, useRef, useState } from "react";
 import { CheckCheckIcon, CheckIcon, CopyIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -30,14 +30,28 @@ export const ResultCard = forwardRef<ResultCardHandle, ResultCardProps>(function
   const [text, setText] = useState(result.text);
   const [justCopied, setJustCopied] = useState(false);
 
+  // With human typing on, use_polished() stays pending for as long as the typing takes -
+  // a second Use in the meantime would only collide with it.
+  const usingRef = useRef(false);
+
   const triggerUse = async () => {
-    const res = await api().use_polished(original, result.tone, result.goal, text);
-    const label = fmt(res.pasted ? boot.strings.PASTED : boot.strings.COPIED, {
-      tone: toneMeta?.label || result.tone,
-      goal: goalMeta?.label || result.goal,
-    });
-    onStatus(label, res.pasted ? "green" : "gray");
-    setTimeout(() => api().hide_to_tray(), 400);
+    if (usingRef.current) return;
+    usingRef.current = true;
+    try {
+      const res = await api().use_polished(original, result.tone, result.goal, text);
+      if (res.interrupted) {
+        onStatus(boot.strings.TYPING_INTERRUPTED, "red");
+      } else {
+        const label = fmt(res.pasted ? boot.strings.PASTED : boot.strings.COPIED, {
+          tone: toneMeta?.label || result.tone,
+          goal: goalMeta?.label || result.goal,
+        });
+        onStatus(label, res.pasted ? "green" : "gray");
+      }
+      setTimeout(() => api().hide_to_tray(), 400);
+    } finally {
+      usingRef.current = false;
+    }
   };
 
   useImperativeHandle(ref, () => ({ triggerUse }));

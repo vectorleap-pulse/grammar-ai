@@ -26,6 +26,8 @@ Windows only. No browser extension, no Linux/macOS support at this time.
   copy) actions. Alt+1 through Alt+9 and Alt+0 (app-level, only while the Polish tab has
   focus) trigger "Use" on the 1st through 10th result card, as a keyboard alternative to clicking.
 - Every Polish result is saved to History (original text, polished text, tone, goal, timestamp).
+- Starting a new Polish or Translate terminates whichever run is still in flight (of either
+  kind): its request is closed and its result is never shown.
 
 ### Translate
 
@@ -47,6 +49,13 @@ Windows only. No browser extension, no Linux/macOS support at this time.
 - Polish output language and Translate target language (independently configurable).
 - UI language (en/es/fr/de/ja/ko), independent of both output languages.
 - Autorun-on-login toggle.
+- **Type like a human** (off by default): "Use" types the polished text in character by
+  character - randomized gaps, pauses after punctuation, occasional typos that get backspaced
+  and retyped - instead of pasting it in one go.
+- **Human-written output** (off by default): Polish and Translate results are written to read
+  as typed by a person rather than cleaned up by a model - uneven rhythm, plain wording, none
+  of the usual LLM constructions. A small slip (a typo, a missing comma) may be left in, but
+  that is optional and rare: most results have none.
 
 ### System integration
 
@@ -81,6 +90,14 @@ capture), replace the captured original text with the polished result against th
 write the merged text to the clipboard, then select-all + paste. If the original window can't be
 brought back to the real OS foreground (closed, or some other failure), Grammar AI falls back to
 copying the result to the clipboard instead, so the user can paste manually.
+
+With **Type like a human** on, the final select-all + paste becomes select-all, paste the text
+before the original selection (if any), type the polished text one character at a time via
+`SendInput` Unicode events, then paste the text after it. Line breaks inside the polished text
+are pasted rather than typed, since a typed Enter sends the message in most chat apps. Typing
+stops if the target window loses focus, if Ctrl/Alt/Win stays held, or if Windows rejects the
+input; the field is then half-written, so the full intended content is left on the clipboard
+(instead of the user's previous clipboard contents) for a manual select-all + paste.
 
 **Translate** has no paste-back - its output is Copy-button-only.
 

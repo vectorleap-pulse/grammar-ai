@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type PolishResult } from "@/lib/pywebview";
+import { api, JOB_CANCELLED_EVENT, type PolishResult } from "@/lib/pywebview";
 import { fmt } from "@/lib/format";
 import { useBootstrap } from "@/hooks/useBootstrap";
 import { useAlertConfirm } from "@/hooks/useAlertConfirm";
@@ -88,6 +88,21 @@ export function usePolish(onError: (message: string) => void) {
       delete window.onPolishError;
     };
   }, [boot, goalOrder, onError, setStatus]);
+
+  // Api allows one LLM run at a time across both tabs (api.py's _begin_job()): a Translate
+  // started while this tab is polishing terminates the polish, and nothing else would ever
+  // take this tab out of busy. A newer polish needs no such signal - run() already reset
+  // this tab, and the terminated run never pushes a result.
+  useEffect(() => {
+    const onCancelled = (e: Event) => {
+      if ((e as CustomEvent<string>).detail !== "polish") return;
+      lastOriginalRef.current = "";
+      setStatus("", "gray");
+      setBusy(false);
+    };
+    window.addEventListener(JOB_CANCELLED_EVENT, onCancelled);
+    return () => window.removeEventListener(JOB_CANCELLED_EVENT, onCancelled);
+  }, [setStatus]);
 
   const clear = useCallback(() => {
     setOriginal("");

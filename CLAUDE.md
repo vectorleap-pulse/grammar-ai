@@ -148,8 +148,26 @@ table (all `Msg` members) once at load, and components render from that dict via
   console/pty tears down) without either flag - also confirmed via a live repro (spawn, check
   `tasklist`, not just absence of an exception), since relying on inherited stdout to observe a
   `DETACHED_PROCESS` child is itself unreliable.
+- `humantype.py` - the "type like a human" setting's typing engine, used by `focus.py` in place
+  of its final Ctrl+V. `plan_keystrokes()` is pure (text -> keystrokes with a delay each, typos
+  and their backspaces included; replaying it always yields exactly the text), `type_text()`
+  plays it through `SendInput` with `KEYEVENTF_UNICODE` (layout-independent, any script -
+  `pyautogui.write()` only knows US-layout keys). It never types a line break: Enter sends the
+  message in most chat apps, so `focus.py` pastes each one. Only the polished text is typed;
+  the text before/after the original selection is still pasted. Typing checks the foreground
+  window before every keystroke and stops if it changed, which leaves the field half-written:
+  `focus.py` then reports `PasteOutcome.INTERRUPTED` and leaves the full intended field content
+  on the clipboard rather than restoring the user's own.
 - `llm.py` — the only non-Windows-specific module here: an OpenAI-compatible client (BYO base
   URL/key/model — Groq, OpenAI, etc., configured in Settings) used for both Polish and Translate.
+  Polish/Translate calls are cancellable via a `CancelToken`: the sync SDK has no per-request
+  cancel, so a cancellable call runs on its own (uncached, `max_retries=0`) client and
+  cancelling closes that client, which makes the blocked request raise `Cancelled` in its
+  worker thread. `Api._begin_job()` uses this to keep at most one run in flight across both
+  kinds - a new run terminates the previous one, which then never pushes a result; a
+  terminated run of the *other* kind is reported to the page via `window.onJobCancelled(kind)`
+  so that tab leaves its busy state. The "human-written output" setting appends
+  `_human_written_rules()` to the system prompt of both.
 
 **Important**: both hotkeys' capture (`app/core/hotkey.py`) and Polish's paste-back (`app/core/focus.py`)
 use the clipboard-blank/simulate-keys/poll/restore pattern, trading the same AV-heuristic risk

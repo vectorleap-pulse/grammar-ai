@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api } from "@/lib/pywebview";
+import { api, JOB_CANCELLED_EVENT } from "@/lib/pywebview";
 import { useBootstrap } from "@/hooks/useBootstrap";
 import { useAlertConfirm } from "@/hooks/useAlertConfirm";
 
@@ -39,8 +39,8 @@ export function useTranslate(onError: (message: string) => void) {
   useEffect(() => {
     // No late-result guard here (unlike Polish): Api.translate() in api.py never echoes the
     // original text back to onTranslateDone/onTranslateError, so there's nothing to compare
-    // against - lastOriginalRef is unused for that reason. This matches app.js exactly,
-    // which declared `lastTranslateOriginal` but never actually read it either.
+    // against. None is needed either: starting a translate terminates the previous one on
+    // the Python side, and a terminated run never pushes a result.
     window.onTranslateDone = (result) => {
       setOutput(result);
       setStatus(boot.strings.TRANSLATION_READY, "green");
@@ -56,6 +56,17 @@ export function useTranslate(onError: (message: string) => void) {
       delete window.onTranslateError;
     };
   }, [boot, onError, setStatus]);
+
+  // Terminated by a Polish starting in the other tab - see the matching effect in usePolish.
+  useEffect(() => {
+    const onCancelled = (e: Event) => {
+      if ((e as CustomEvent<string>).detail !== "translate") return;
+      setStatus("", "gray");
+      setBusy(false);
+    };
+    window.addEventListener(JOB_CANCELLED_EVENT, onCancelled);
+    return () => window.removeEventListener(JOB_CANCELLED_EVENT, onCancelled);
+  }, [setStatus]);
 
   const clear = useCallback(() => {
     setOriginal("");

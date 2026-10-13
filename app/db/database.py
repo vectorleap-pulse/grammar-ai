@@ -198,6 +198,36 @@ def save_autorun(enabled: bool) -> None:
     logger.info(f"Autorun setting saved: {enabled}")
 
 
+def load_human_type() -> bool:
+    with _connect() as conn:
+        row = conn.execute("SELECT value FROM settings WHERE key = 'human_type'").fetchone()
+    return row["value"] == "1" if row else False
+
+
+def save_human_type(enabled: bool) -> None:
+    with _connect() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO settings (key, value) VALUES ('human_type', ?)",
+            ("1" if enabled else "0",),
+        )
+    logger.info(f"Human typing setting saved: {enabled}")
+
+
+def load_human_written() -> bool:
+    with _connect() as conn:
+        row = conn.execute("SELECT value FROM settings WHERE key = 'human_written'").fetchone()
+    return row["value"] == "1" if row else False
+
+
+def save_human_written(enabled: bool) -> None:
+    with _connect() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO settings (key, value) VALUES ('human_written', ?)",
+            ("1" if enabled else "0",),
+        )
+    logger.info(f"Human-written setting saved: {enabled}")
+
+
 def load_theme() -> str | None:
     with _connect() as conn:
         row = conn.execute("SELECT value FROM settings WHERE key = 'theme'").fetchone()

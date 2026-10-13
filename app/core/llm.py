@@ -1,5 +1,5 @@
 import json
-import time
+import threading
 from typing import Callable, Optional
 
 from loguru import logger
@@ -9,8 +9,118 @@ from app.config import GOALS as ALL_GOALS
 from app.schemas.models import AppConfig, Goal, PolishedText, Tone
 
 
+class Cancelled(Exception):
+    """Raised out of an LLM call whose `CancelToken` was cancelled."""
+
+
+class CancelToken:
+    """Lets another thread terminate one in-flight polish/translate call.
+
+    The sync OpenAI client has no per-request cancel, so a cancellable call gets
+    its own client (see `_open_client`) and `cancel()` closes it: that drops the
+    underlying HTTP connection, which makes the blocked request raise in the
+    worker thread instead of running to completion in the background.
+    """
+
+    def __init__(self) -> None:
+        self._event = threading.Event()
+        self._lock = threading.Lock()
+        self._client: Optional[OpenAI] = None
+
+    @property
+    def cancelled(self) -> bool:
+        return self._event.is_set()
+
+    def cancel(self) -> None:
+        self._event.set()
+        with self._lock:
+            client, self._client = self._client, None
+        if client is not None:
+            try:
+                client.close()
+            except Exception as e:
+                logger.debug(f"closing cancelled LLM client failed: {e}")
+
+    def wait(self, seconds: float) -> bool:
+        """Sleep up to `seconds`; returns True as soon as the token is cancelled."""
+        return self._event.wait(seconds)
+
+    def attach(self, client: OpenAI) -> None:
+        with self._lock:
+            if not self._event.is_set():
+                self._client = client
+                return
+        client.close()
+        raise Cancelled()
+
+    def detach(self) -> None:
+        with self._lock:
+            client, self._client = self._client, None
+        if client is not None:
+            client.close()
+
+
 def _is_english(language: str) -> bool:
     return (language or "").strip().lower() in ("", "english")
+
+
+# Appended to the system prompt when the "human-written output" setting is on. The
+# default prompt produces text that is too clean and evenly built, which is what
+# reads as machine-written - so this targets the strongest tells in both directions:
+# it bans the usual LLM constructions and vocabulary, asks for uneven rhythm and for
+# keeping the writer's own wording. Slips (a typo, a missing comma) are allowed but
+# deliberately optional and rare: the human feel is meant to come from rhythm and
+# wording, with a mistake surviving only once in a while.
+_HUMAN_WRITTEN_AVOID_EN = (
+    '- Words and phrases: "delve", "leverage", "seamless", "robust", "crucial", "moreover", '
+    '"furthermore", "additionally", "in conclusion", "it\'s worth noting", "rest assured", '
+    '"I hope this helps", "I hope this finds you well", "feel free to".\n'
+)
+
+
+def _human_written_rules(language: str) -> str:
+    lang = (language or "English").strip() or "English"
+    english = _is_english(lang)
+    slips = (
+        "a typo (two letters swapped, a letter missing or doubled), a missing comma or "
+        'apostrophe ("dont", "its" for "it\'s"), a lowercase sentence start or a lowercase '
+        '"i", a small grammar slip (a dropped article, a slightly wrong verb form or '
+        "preposition)"
+        if english
+        else f"the slips native {lang} writers actually make when typing fast: a typo "
+        "(letters swapped, missing, or doubled), a missing accent or diacritic, a missing "
+        "comma, a lowercase sentence start, a small agreement or particle slip"
+    )
+    return f"""
+
+## Human-written mode (overrides every conflicting rule above)
+The result must read as something a real person typed themselves in one pass, not as text a model cleaned up. Readers spot machine writing by how even and flawless it is, so do NOT produce evenly built, over-polished text.
+
+How people actually write:
+- Uneven rhythm. Mix short sentences with longer ones, and let a fragment stand. Never make sentences similar in length or shape.
+- Plain everyday words and contractions. Starting a sentence with "And", "But" or "So" is fine.
+- Keep the writer's own wording and quirks wherever they already work. Change as little as the tone and goal need; do not rewrite every phrase.
+- Loose structure: no neat parallel constructions, no lists of exactly three, no "not just X but Y", no closing line that sums things up.
+
+Never use these machine-writing tells:
+- Em dashes, semicolons, curly quotes, ellipsis characters, emoji, or any markdown.
+{_HUMAN_WRITTEN_AVOID_EN if english else ""}- Stock openers and closers, and filler transitions.
+
+A small slip may survive now and then, the way it does when a real person types:
+- This is optional and rare. Most results should have none at all; the human feel comes from the rhythm and wording above, not from mistakes. When one does appear it is a single slip in a longer text, never more than one per 60 words, and never in a text of 12 words or fewer.
+- Formal, professional, assertive and diplomatic tones: almost never.
+- Allowed kinds: {slips}.
+- Do not repeat the same slip across goal versions; most versions should be clean.
+- Never touch names, numbers, dates, URLs, email addresses, code, or quoted content, and never let a slip change or blur the meaning.
+- Do not mark, explain, or apologize for it.
+"""
+
+
+_HUMAN_WRITTEN_REMINDER = (
+    "\n\nHUMAN-WRITTEN MODE: every version must read as typed by a real person in one pass. "
+    "Uneven sentence lengths, plain words, no em dashes or semicolons. A rare small slip is "
+    "allowed as described in the system prompt, but it is optional - most versions have none."
+)
 
 
 def _build_system_prompt(language: str) -> str:
@@ -129,12 +239,37 @@ def _get_client(config: AppConfig) -> OpenAI:
     return _clients[key]
 
 
-def _create_chat_completion(client: OpenAI, **kwargs):
+def _open_client(config: AppConfig, cancel: Optional[CancelToken]) -> OpenAI:
+    """Client for one polish/translate call.
+
+    A cancellable call can't share the cached client: cancelling means closing the
+    client (see `CancelToken`), which would also kill any other request on it. The
+    price is a fresh connection per call instead of a pooled one.
+    """
+    if cancel is None:
+        return _get_client(config)
+    # max_retries=0: the SDK's own retry loop would otherwise keep a cancelled
+    # call's thread alive, sleeping and retrying on the closed client, before the
+    # error ever reached _create_chat_completion (which does the retrying here).
+    client = OpenAI(api_key=config.api_key, base_url=config.base_url, max_retries=0)
+    cancel.attach(client)
+    return client
+
+
+def _create_chat_completion(client: OpenAI, cancel: Optional[CancelToken] = None, **kwargs):
+    cancel = cancel or CancelToken()
     last_exception: Exception | None = None
     for attempt in range(1, _MAX_INFERENCE_ATTEMPTS + 1):
         try:
-            return client.chat.completions.create(**kwargs)
+            response = client.chat.completions.create(**kwargs)
+            if cancel.cancelled:
+                raise Cancelled()
+            return response
+        except Cancelled:
+            raise
         except OpenAIError as e:
+            if cancel.cancelled:
+                raise Cancelled() from e
             last_exception = e
             if attempt == _MAX_INFERENCE_ATTEMPTS:
                 logger.error(f"LLM request failed after {attempt} attempts: {e}")
@@ -144,6 +279,8 @@ def _create_chat_completion(client: OpenAI, **kwargs):
                 f"LLM request failed (attempt {attempt}/{_MAX_INFERENCE_ATTEMPTS}): {e}. Retrying in {delay}s..."
             )
         except Exception as e:
+            if cancel.cancelled:
+                raise Cancelled() from e
             last_exception = e
             if attempt == _MAX_INFERENCE_ATTEMPTS:
                 logger.error(f"LLM request failed after {attempt} attempts: {e}")
@@ -153,12 +290,15 @@ def _create_chat_completion(client: OpenAI, **kwargs):
                 f"Unexpected error calling LLM (attempt {attempt}/{_MAX_INFERENCE_ATTEMPTS}): "
                 f"{type(e).__name__}: {e}. Retrying in {delay}s..."
             )
-        time.sleep(delay)
+        if cancel.wait(delay):
+            raise Cancelled()
 
     raise last_exception or RuntimeError("Unexpected LLM retry failure")
 
 
-def _format_batch_request(text: str, tone: Tone, goals: list[Goal], language: str) -> str:
+def _format_batch_request(
+    text: str, tone: Tone, goals: list[Goal], language: str, human_written: bool = False
+) -> str:
     line_count = text.count("\n")
     lang = (language or "English").strip() or "English"
     goal_entries = "\n".join(f'  "{g}": "<polished text in {lang} with {g} goal>"' for g in goals)
@@ -186,6 +326,7 @@ def _format_batch_request(text: str, tone: Tone, goals: list[Goal], language: st
         f"{text}\n"
         f"</input_text>"
         f"{tone_extra}"
+        f"{_HUMAN_WRITTEN_REMINDER if human_written else ''}"
     )
 
 
@@ -195,11 +336,15 @@ def polish_text(
     config: AppConfig,
     goals: Optional[list[Goal]] = None,
     on_result: Optional[Callable[[PolishedText], None]] = None,
+    human_written: bool = False,
+    cancel: Optional[CancelToken] = None,
 ) -> list[PolishedText]:
+    """Polish `text` once per goal. Raises `Cancelled` if `cancel` fires mid-call."""
     active_goals: list[Goal] = goals if goals else list(ALL_GOALS)
-    client = _get_client(config)
 
     system_prompt = _build_system_prompt(config.output_language)
+    if human_written:
+        system_prompt += _human_written_rules(config.output_language)
 
     if config.context.strip():
         system_prompt += (
@@ -211,18 +356,26 @@ def polish_text(
             f"Do not contradict or override the grammar and structure rules above."
         )
 
-    response = _create_chat_completion(
-        client,
-        model=config.model,
-        response_format={"type": "json_object"},
-        messages=[
-            {"role": "system", "content": system_prompt},
-            {
-                "role": "user",
-                "content": _format_batch_request(text, tone, active_goals, config.output_language),
-            },
-        ],
-    )
+    client = _open_client(config, cancel)
+    try:
+        response = _create_chat_completion(
+            client,
+            cancel,
+            model=config.model,
+            response_format={"type": "json_object"},
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {
+                    "role": "user",
+                    "content": _format_batch_request(
+                        text, tone, active_goals, config.output_language, human_written
+                    ),
+                },
+            ],
+        )
+    finally:
+        if cancel is not None:
+            cancel.detach()
     content = response.choices[0].message.content or "{}"
     if isinstance(content, dict):
         content = json.dumps(content)
@@ -240,8 +393,14 @@ def polish_text(
     return results
 
 
-def translate_text(text: str, target_language: str, config: AppConfig) -> str:
-    client = _get_client(config)
+def translate_text(
+    text: str,
+    target_language: str,
+    config: AppConfig,
+    human_written: bool = False,
+    cancel: Optional[CancelToken] = None,
+) -> str:
+    """Translate `text`. Raises `Cancelled` if `cancel` fires mid-call."""
     system = (
         f"You are a professional translator. "
         f"Translate the text inside <input_text> tags into {target_language}.\n\n"
@@ -252,14 +411,26 @@ def translate_text(text: str, target_language: str, config: AppConfig) -> str:
         f"Preserve the original meaning, tone, and intent — change only the language.\n\n"
         f"Output only the translated text — no explanations, labels, or extra content."
     )
-    response = _create_chat_completion(
-        client,
-        model=config.model,
-        messages=[
-            {"role": "system", "content": system},
-            {"role": "user", "content": f"<input_text>\n{text}\n</input_text>"},
-        ],
-    )
+    if human_written:
+        system += _human_written_rules(target_language) + (
+            "\nFor this translation there is one version only, and the tone is whatever the "
+            "source text's tone is. Translate the meaning faithfully; the rules above only "
+            "shape how the translated wording reads."
+        )
+    client = _open_client(config, cancel)
+    try:
+        response = _create_chat_completion(
+            client,
+            cancel,
+            model=config.model,
+            messages=[
+                {"role": "system", "content": system},
+                {"role": "user", "content": f"<input_text>\n{text}\n</input_text>"},
+            ],
+        )
+    finally:
+        if cancel is not None:
+            cancel.detach()
     return (response.choices[0].message.content or "").strip()
 
 

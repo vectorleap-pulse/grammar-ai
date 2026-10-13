@@ -33,15 +33,17 @@ from app.config import (
 )
 from app.core import single_instance, updater
 from app.core.autorun import configure_autorun
-from app.core.focus import bring_to_foreground, restore_focus_and_paste
+from app.core.focus import PasteOutcome, bring_to_foreground, restore_focus_and_paste
 from app.core.hotkey import MOD_ALT, MOD_CONTROL, HotkeyManager
-from app.core.llm import check_connection, polish_text, translate_text
+from app.core.llm import Cancelled, CancelToken, check_connection, polish_text, translate_text
 from app.db.database import (
     clear_history,
     get_history_count,
     load_autorun,
     load_config,
     load_history,
+    load_human_type,
+    load_human_written,
     load_selected_goals,
     load_selected_tone,
     load_theme,
@@ -50,6 +52,8 @@ from app.db.database import (
     save_autorun,
     save_config,
     save_history,
+    save_human_type,
+    save_human_written,
     save_selected_goals,
     save_selected_tone,
     save_theme,
@@ -81,6 +85,10 @@ class Api:
         self._update_check_stop = threading.Event()
         self._update_check_thread: Optional[threading.Thread] = None
         self._restarting = False
+        # The one polish/translate call allowed to be in flight: its kind
+        # ("polish"/"translate") and the token that terminates it.
+        self._job_lock = threading.Lock()
+        self._job: Optional[tuple[str, CancelToken]] = None
         self._polish_hotkey = HotkeyManager(
             self._on_polish_hotkey,
             modifiers=MOD_CONTROL | MOD_ALT,
@@ -139,6 +147,34 @@ class Api:
         except Exception as e:
             logger.debug(f"evaluate_js failed: {e}")
 
+    # ------------------------------------------------------------------ jobs
+
+    def _begin_job(self, kind: str) -> CancelToken:
+        """Register a new polish/translate run, terminating whichever one is running.
+
+        Only one run is ever in flight, across both kinds: a new Polish also ends a
+        running Translate and vice versa. The run being replaced gets its request
+        closed (see CancelToken) and never pushes a result. A replaced run of the
+        *other* kind is reported to the page, since nothing else would take that
+        tab out of its busy state; a same-kind one needs no report, as the new run
+        has already reset that tab.
+        """
+        token = CancelToken()
+        with self._job_lock:
+            previous, self._job = self._job, (kind, token)
+        if previous is not None:
+            prev_kind, prev_token = previous
+            prev_token.cancel()
+            logger.info(f"Terminated running {prev_kind} for new {kind}")
+            if prev_kind != kind:
+                self._eval(f"window.onJobCancelled({_js(prev_kind)})")
+        return token
+
+    def _end_job(self, token: CancelToken) -> None:
+        with self._job_lock:
+            if self._job is not None and self._job[1] is token:
+                self._job = None
+
     # ------------------------------------------------------------------ hotkeys
 
     def _on_polish_hotkey(self, text: str) -> None:
@@ -196,6 +232,8 @@ class Api:
             "translateLanguage": load_translate_language(),
             "uiLanguageCode": load_ui_language(),
             "autorun": load_autorun(),
+            "humanType": load_human_type(),
+            "humanWritten": load_human_written(),
             "theme": load_theme(),
             "polishHotkey": HOTKEY,
             "translateHotkey": TRANSLATE_HOTKEY,
@@ -235,6 +273,8 @@ class Api:
         autorun = bool(payload.get("autorun"))
         save_autorun(autorun)
         configure_autorun(autorun)
+        save_human_type(bool(payload.get("humanType")))
+        save_human_written(bool(payload.get("humanWritten")))
 
         prev_ui_lang = load_ui_language()
         ui_lang = UI_LANGUAGES.get(payload.get("uiLanguage", ""), "en")
@@ -359,8 +399,12 @@ class Api:
 
         goals = load_selected_goals()
         config = self._config
+        human_written = load_human_written()
+        token = self._begin_job("polish")
 
         def on_result(result) -> None:
+            if token.cancelled:
+                return
             self._eval(
                 f"window.onPolishResult({_js(text)}, "
                 f"{_js({'goal': result.goal.value, 'text': result.text, 'tone': tone.value})})"
@@ -368,11 +412,25 @@ class Api:
 
         def worker() -> None:
             try:
-                polish_text(text, tone, config, goals=goals, on_result=on_result)
-                self._eval(f"window.onPolishDone({_js(text)})")
+                polish_text(
+                    text,
+                    tone,
+                    config,
+                    goals=goals,
+                    on_result=on_result,
+                    human_written=human_written,
+                    cancel=token,
+                )
+                if not token.cancelled:
+                    self._eval(f"window.onPolishDone({_js(text)})")
+            except Cancelled:
+                logger.info("Polish terminated")
             except Exception as exc:
                 logger.error(f"LLM error: {exc}")
-                self._eval(f"window.onPolishError({_js(text)}, {_js(str(exc))})")
+                if not token.cancelled:
+                    self._eval(f"window.onPolishError({_js(text)}, {_js(str(exc))})")
+            finally:
+                self._end_job(token)
 
         threading.Thread(target=worker, daemon=True).start()
         return {"ok": True}
@@ -385,10 +443,24 @@ class Api:
             return {"ok": False}
         save_history(original, text, tone, goal)
         hwnd = self._polish_hotkey.last_hwnd
-        pasted = restore_focus_and_paste(hwnd, original, text)
-        if not pasted and pyperclip is not None:
+        # Typing takes a while and the user will want to watch it land, so get this
+        # window out of the way as soon as typing is about to start.
+        outcome = restore_focus_and_paste(
+            hwnd,
+            original,
+            text,
+            human_type=load_human_type(),
+            on_typing_start=self.hide_to_tray,
+        )
+        # Not for INTERRUPTED: focus.py already left the full intended field content
+        # on the clipboard, which this would replace with just the polished part.
+        if outcome is PasteOutcome.FAILED and pyperclip is not None:
             pyperclip.copy(text)
-        return {"ok": True, "pasted": pasted}
+        return {
+            "ok": True,
+            "pasted": outcome is PasteOutcome.PASTED,
+            "interrupted": outcome is PasteOutcome.INTERRUPTED,
+        }
 
     def copy_text(self, text: str) -> dict:
         if pyperclip is not None:
@@ -406,14 +478,24 @@ class Api:
 
         lang_label = load_translate_language()
         lang = OUTPUT_LANGUAGES.get(lang_label, lang_label)
+        human_written = load_human_written()
+        token = self._begin_job("translate")
 
         def worker() -> None:
             try:
-                result = translate_text(text, lang, config)
-                self._eval(f"window.onTranslateDone({_js(result)})")
+                result = translate_text(
+                    text, lang, config, human_written=human_written, cancel=token
+                )
+                if not token.cancelled:
+                    self._eval(f"window.onTranslateDone({_js(result)})")
+            except Cancelled:
+                logger.info("Translate terminated")
             except Exception as exc:
                 logger.error(f"Translation error: {exc}")
-                self._eval(f"window.onTranslateError({_js(str(exc))})")
+                if not token.cancelled:
+                    self._eval(f"window.onTranslateError({_js(str(exc))})")
+            finally:
+                self._end_job(token)
 
         threading.Thread(target=worker, daemon=True).start()
         return {"ok": True}

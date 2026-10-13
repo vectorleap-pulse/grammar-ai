@@ -32,6 +32,8 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
   const [translateLanguage, setTranslateLanguage] = useState(boot.translateLanguage);
   const [uiLanguage, setUiLanguage] = useState(uiLabelForCode());
   const [autorun, setAutorun] = useState(boot.autorun);
+  const [humanType, setHumanType] = useState(boot.humanType);
+  const [humanWritten, setHumanWritten] = useState(boot.humanWritten);
   const [context, setContext] = useState(boot.config.context || "");
   const [goals, setGoals] = useState<string[]>(boot.selectedGoals);
   const [status, setStatus] = useState<{ text: string; color: string }>({ text: "", color: "gray" });
@@ -47,6 +49,8 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
     setTranslateLanguage(boot.translateLanguage);
     setUiLanguage(uiLabelForCode());
     setAutorun(boot.autorun);
+    setHumanType(boot.humanType);
+    setHumanWritten(boot.humanWritten);
     setContext(boot.config.context || "");
     setGoals(boot.selectedGoals);
     setStatus({ text: "", color: "gray" });
@@ -61,6 +65,8 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
     translateLanguage,
     uiLanguage,
     autorun,
+    humanType,
+    humanWritten,
     context,
     goals,
   });
@@ -140,6 +146,14 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
               <label className="flex items-center gap-1.5 text-sm">
                 <Checkbox checked={autorun} onCheckedChange={(c) => setAutorun(c === true)} />
                 {boot.strings.RUN_AT_STARTUP}
+              </label>
+              <label className="flex items-center gap-1.5 text-sm" title={boot.strings.HUMAN_TYPE_TOOLTIP}>
+                <Checkbox checked={humanType} onCheckedChange={(c) => setHumanType(c === true)} />
+                {boot.strings.HUMAN_TYPE}
+              </label>
+              <label className="flex items-center gap-1.5 text-sm" title={boot.strings.HUMAN_WRITTEN_TOOLTIP}>
+                <Checkbox checked={humanWritten} onCheckedChange={(c) => setHumanWritten(c === true)} />
+                {boot.strings.HUMAN_WRITTEN}
               </label>
 
               <fieldset className="rounded-md border border-border p-2">
