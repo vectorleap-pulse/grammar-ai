@@ -73,13 +73,16 @@ export const PolishTab = forwardRef<PolishTabHandle, PolishTabProps>(function Po
 
   return (
     <div className={cn("flex flex-col gap-2", !active && "hidden")}>
+      {/* The row has to fit the fixed-width window in every UI language: the run button and
+          the tone select give up width (min-w-0, truncating) before the Clear button is
+          pushed off-screen - Japanese tone names are wider than the select's nominal width. */}
       <div className="flex items-center gap-1.5">
         {/* While a run is in flight the same button stops it. */}
         <Button
           type="button"
           size="sm"
           variant={polish.busy ? "outline" : "default"}
-          className="w-40 text-sm"
+          className="w-40 min-w-0 shrink text-sm"
           onClick={polish.busy ? polish.stop : triggerFromButton}
         >
           {polish.busy ? boot.strings.STOP : `${boot.strings.POLISH} (${boot.polishHotkey})`}
@@ -87,11 +90,11 @@ export const PolishTab = forwardRef<PolishTabHandle, PolishTabProps>(function Po
         <span className="flex-1" />
         <label className="whitespace-nowrap text-sm text-muted-foreground">{boot.strings.TONE_LABEL}</label>
         <Select value={polish.tone} onValueChange={(v) => v !== null && polish.onToneChange(v)}>
-          <SelectTrigger size="sm" className="w-40">
+          <SelectTrigger size="sm" className="w-40 min-w-0 shrink">
             {/* base-ui's Select.Value shows the raw value (tone.value, e.g. "professional")
                 unless told how to render it - it doesn't look up the matching SelectItem's
                 label on its own like Radix does. */}
-            <SelectValue>
+            <SelectValue className="block min-w-0 truncate">
               {(value: string | null) => (value ? toneMetaByValue.get(value)?.label : null)}
             </SelectValue>
           </SelectTrigger>
@@ -108,6 +111,7 @@ export const PolishTab = forwardRef<PolishTabHandle, PolishTabProps>(function Po
           type="button"
           variant="outline"
           size="icon-sm"
+          className="shrink-0"
           title={boot.strings.CLEAR}
           aria-label={boot.strings.CLEAR}
           onClick={polish.clear}
