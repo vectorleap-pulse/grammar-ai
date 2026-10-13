@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type PolishResult } from "@/lib/pywebview";
+import { api, JOB_CANCELLED_EVENT, type PolishResult } from "@/lib/pywebview";
 import { fmt } from "@/lib/format";
 import { useBootstrap } from "@/hooks/useBootstrap";
 import { useAlertConfirm } from "@/hooks/useAlertConfirm";
@@ -46,7 +46,27 @@ export function usePolish(onError: (message: string) => void) {
       receivedRef.current = 0;
       setStatus(boot.strings.POLISHING, "blue");
       setBusy(true);
-      void api().polish(text, tone);
+      // The run reports back through the window.onPolish* pushes below - but only once it
+      // has actually started. If the backend refuses it, or the call itself fails, nothing
+      // would ever arrive, so the busy state has to be undone here.
+      const failed = (message: string) => {
+        if (lastOriginalRef.current !== text) return;
+        lastOriginalRef.current = "";
+        setStatus("", "gray");
+        setBusy(false);
+        void alert(message);
+      };
+      api()
+        .polish(text, tone)
+        .then((res) => {
+          if (res.ok) return;
+          failed(
+            res.error === "no_api_key"
+              ? boot.strings.NO_API_KEY + "\n\n" + boot.strings.CONFIGURE_API_KEY
+              : boot.strings.EMPTY + "\n\n" + boot.strings.ENTER_OR_PASTE
+          );
+        })
+        .catch((e: unknown) => failed(String(e)));
     },
     [boot, tone, alert, setStatus]
   );
@@ -89,12 +109,35 @@ export function usePolish(onError: (message: string) => void) {
     };
   }, [boot, goalOrder, onError, setStatus]);
 
+  // Api allows one LLM run at a time across both tabs (api.py's _begin_job()): a Translate
+  // started while this tab is polishing terminates the polish, and nothing else would ever
+  // take this tab out of busy. A newer polish needs no such signal - run() already reset
+  // this tab, and the terminated run never pushes a result.
+  useEffect(() => {
+    const onCancelled = (e: Event) => {
+      if ((e as CustomEvent<string>).detail !== "polish") return;
+      lastOriginalRef.current = "";
+      setStatus("", "gray");
+      setBusy(false);
+    };
+    window.addEventListener(JOB_CANCELLED_EVENT, onCancelled);
+    return () => window.removeEventListener(JOB_CANCELLED_EVENT, onCancelled);
+  }, [setStatus]);
+
+  // Terminates the run in flight, keeping the text so it can be edited and sent again.
+  // setBusy(false) has to happen here: the terminated run never reports back.
+  const stop = useCallback(() => {
+    void api().cancel_job("polish");
+    lastOriginalRef.current = "";
+    setStatus("", "gray");
+    setBusy(false);
+  }, [setStatus]);
+
   const clear = useCallback(() => {
+    stop();
     setOriginal("");
     setResults([]);
-    setStatus("", "gray");
-    lastOriginalRef.current = "";
-  }, [setStatus]);
+  }, [stop]);
 
   return {
     original,
@@ -107,6 +150,7 @@ export function usePolish(onError: (message: string) => void) {
     setStatus,
     busy,
     run,
+    stop,
     clear,
   };
 }

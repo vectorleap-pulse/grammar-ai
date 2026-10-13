@@ -148,8 +148,44 @@ table (all `Msg` members) once at load, and components render from that dict via
   console/pty tears down) without either flag - also confirmed via a live repro (spawn, check
   `tasklist`, not just absence of an exception), since relying on inherited stdout to observe a
   `DETACHED_PROCESS` child is itself unreliable.
+- `humantype.py` - the "type like a human" setting's typing engine, used by `focus.py` in place
+  of its final Ctrl+V. `plan_keystrokes()` is pure (text -> keystrokes with a delay each, typos
+  and their backspaces included; replaying it always yields exactly the text), `type_text()`
+  plays it through `SendInput` with `KEYEVENTF_UNICODE` (layout-independent, any script -
+  `pyautogui.write()` only knows US-layout keys). The "typing speed" setting is a multiplier
+  on every pause (`TYPING_SPEEDS` in `app/config.py`), applied in `plan_keystrokes()`. Line
+  breaks go out as Shift+Enter, never a bare Enter (which sends the message in most chat
+  apps); pasting a lone line break was tried first and misplaces it in rich-text
+  (contenteditable) inputs. Only the polished text is typed;
+  the text before/after the original selection is still pasted. Typing checks the foreground
+  window before every keystroke and stops if it changed, which leaves the field half-written:
+  `focus.py` then reports `PasteOutcome.INTERRUPTED` and leaves the full intended field content
+  on the clipboard rather than restoring the user's own, and `Api` raises a tray notification
+  (the window is hidden for the duration of typing). A global hotkey stops a running typing
+  pass first (`stop_typing()`, from `hotkey.py`'s message loop) and its capture then waits for
+  the paste-back to let go of the clipboard (`focus.wait_for_paste_idle()`): otherwise the
+  capture's select-all would be overwritten by the next typed character.
 - `llm.py` — the only non-Windows-specific module here: an OpenAI-compatible client (BYO base
   URL/key/model — Groq, OpenAI, etc., configured in Settings) used for both Polish and Translate.
+  Polish/Translate calls are cancellable via a `CancelToken`: the sync SDK has no per-request
+  cancel, so a cancellable call runs on its own (uncached, `max_retries=0`) client and
+  cancelling closes that client, which makes the blocked request raise `Cancelled` in its
+  worker thread. `Api._begin_job()` uses this to keep at most one run in flight across both
+  kinds - a new run terminates the previous one, which then never pushes a result; a
+  terminated run of the *other* kind is reported to the page via `window.onJobCancelled(kind)`
+  so that tab leaves its busy state. While a tab is busy its run button turns into Stop; Stop
+  and Clear both terminate that tab's run through `Api.cancel_job(kind)`. Because the SDK's
+  retries are off for these calls, `_retry_delay()` honors a 429's `Retry-After` itself (up to
+  60s, cancellable) - free provider tiers meter tokens per minute, and the plain 1s/2s backoff
+  gives up well inside a typical wait. Other 4xx responses (wrong key, unknown model) are not
+  retried at all (`_is_retryable()`), and `Api` turns failures into a readable, localized
+  message for the error dialog (`_describe_llm_error()`) instead of the SDK's debug string.
+  A run's final push is gated on `Api._end_job()` returning True, decided under the same lock
+  `_begin_job()` swaps jobs under, so a run is either finished or terminated, never both. The
+  "human-written output" setting appends
+  `_human_written_rules()` to the system prompt of both (kept short: it rides on every
+  request) and runs results through `_strip_machine_tells()`, which removes the punctuation
+  tells models emit despite the instruction (curly quotes, dashes, semicolons).
 
 **Important**: both hotkeys' capture (`app/core/hotkey.py`) and Polish's paste-back (`app/core/focus.py`)
 use the clipboard-blank/simulate-keys/poll/restore pattern, trading the same AV-heuristic risk

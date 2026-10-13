@@ -33,6 +33,9 @@ Rewrite text into one or more **tones**, each generated for several writing **go
 
 Every polished result is saved to **History** for later reference.
 
+While a run is in progress its button turns into **Stop**. Starting a new Polish or Translate
+terminates the one still running, and so does **Clear**.
+
 <div align="center">
 
 <img src="media/feat-polish.png" alt="Polish tab" width="420" />
@@ -136,6 +139,21 @@ To configure:
 
 1. Launch the application.
 2. Open Settings and enter your API configuration.
+
+### Human-like options
+
+Both are off by default and live in Settings:
+
+- **Type like a human when applying**: **Use** types the result into your app letter by letter,
+  with uneven pauses and the occasional typo it backspaces and fixes, instead of pasting it at
+  once. **Typing speed** (Normal, Fast, Super fast) sets how quickly: Normal is about nine
+  characters a second, Fast twice that, Super fast five times. Switching to another window (or pressing a Grammar AI hotkey) while it types stops it; a
+  tray notification tells you, and the full text is left on your clipboard so you can paste it
+  yourself. Because it really types, apps that react to typing
+  (auto-closing brackets, emoji or markdown shortcuts, autocorrect) will react to it too.
+- **Human-written output**: Polish and Translate results read as typed by a person rather than
+  polished by AI - uneven rhythm and plain words. Once in a while a small slip (a typo, a missing
+  comma) is left in; most results have none.
 
 ---
 

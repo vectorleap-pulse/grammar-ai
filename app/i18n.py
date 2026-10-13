@@ -25,6 +25,7 @@ class Msg(StrEnum):
 
     # main tab
     CLEAR = "Clear"
+    STOP = "Stop"
     SETTINGS = "Settings"
     ORIGINAL_TEXT = "Original Text"
     TONE_LABEL = "Tone:"
@@ -39,12 +40,24 @@ class Msg(StrEnum):
     COPIED_TO_CLIPBOARD = "Copied to clipboard ({tone} / {goal})"
     PASTED = "Pasted ({tone} / {goal})"
     COPIED = "Copied ({tone} / {goal})"
+    TYPING_INTERRUPTED = "Typing interrupted - full text copied to clipboard"
     EMPTY = "Empty"
     ENTER_OR_PASTE = "Enter or paste text to polish."
     NO_API_KEY = "No API key"
     CONFIGURE_API_KEY = "Configure your API key in Settings first."
     LLM_ERROR = "LLM Error"
     LLM_ERROR_BODY = "An error occurred while calling the LLM:"
+    ERR_AUTH = "The provider rejected the API key. Check the key in Settings."
+    ERR_NOT_FOUND = (
+        "The model or endpoint was not found. Check the model name and base URL in Settings."
+    )
+    ERR_RATE_LIMIT = "The provider's rate limit was reached. Wait a moment and try again."
+    ERR_CONNECTION = (
+        "Could not reach the provider. Check the base URL and your internet connection."
+    )
+    ERR_BAD_RESPONSE = (
+        "The model returned a response that could not be read. Try again, or use a different model."
+    )
     OPEN_LOG = "Open Log"
     CLOSE = "Close"
     COULD_NOT_OPEN_LOG = "Could not open log file:\n{error}"
@@ -69,6 +82,22 @@ class Msg(StrEnum):
         "Polished text is written in this language.\nInput in any language is translated into it."
     )
     RUN_AT_STARTUP = "Run at Windows startup"
+    HUMAN_TYPE = "Type like a human when applying"
+    HUMAN_TYPE_TOOLTIP = (
+        "Use types the result in letter by letter, with uneven pauses\n"
+        "and the odd typo it corrects, instead of pasting it at once.\n"
+        "Switching to another window while it types stops it."
+    )
+    TYPING_SPEED = "Typing speed:"
+    TYPING_SPEED_NORMAL = "Normal"
+    TYPING_SPEED_FAST = "Fast"
+    TYPING_SPEED_SUPER_FAST = "Super fast"
+    HUMAN_WRITTEN = "Human-written output"
+    HUMAN_WRITTEN_TOOLTIP = (
+        "Results read as typed by a person, not polished by AI:\n"
+        "uneven rhythm and plain words. Once in a while a small slip\n"
+        "(a typo, a missing comma) is left in; most results have none."
+    )
     GOALS_TO_GENERATE = "Goals to generate"
     MINIMUM = "Minimum"
     DEFAULT = "Default"
@@ -119,6 +148,7 @@ class Msg(StrEnum):
 _TRANSLATIONS: dict[str, dict[Msg, str]] = {
     "es": {
         Msg.CLEAR: "Limpiar",
+        Msg.STOP: "Detener",
         Msg.SETTINGS: "Configuración",
         Msg.ORIGINAL_TEXT: "Texto original",
         Msg.TONE_LABEL: "Tono:",
@@ -126,12 +156,18 @@ _TRANSLATIONS: dict[str, dict[Msg, str]] = {
         Msg.USE: "Usar",
         Msg.COPY: "Copiar",
         Msg.COPIED_EXCL: "¡Copiado!",
+        Msg.ERR_AUTH: "El proveedor rechazó la clave de API. Revisa la clave en Configuración.",
+        Msg.ERR_NOT_FOUND: "No se encontró el modelo o el punto de conexión. Revisa el nombre del modelo y la URL base en Configuración.",
+        Msg.ERR_RATE_LIMIT: "Se alcanzó el límite de uso del proveedor. Espera un momento y vuelve a intentarlo.",
+        Msg.ERR_CONNECTION: "No se pudo conectar con el proveedor. Revisa la URL base y tu conexión a internet.",
+        Msg.ERR_BAD_RESPONSE: "El modelo devolvió una respuesta que no se pudo leer. Inténtalo de nuevo o usa otro modelo.",
         Msg.POLISHING: "Puliendo…",
         Msg.POLISHING_PROGRESS: "Puliendo… ({received}/{total})",
         Msg.POLISHED_READY: "Versiones pulidas listas",
         Msg.ERROR: "Error",
         Msg.COPIED_TO_CLIPBOARD: "Copiado al portapapeles ({tone} / {goal})",
         Msg.PASTED: "Pegado ({tone} / {goal})",
+        Msg.TYPING_INTERRUPTED: "Escritura interrumpida: texto completo copiado al portapapeles",
         Msg.COPIED: "Copiado ({tone} / {goal})",
         Msg.EMPTY: "Vacío",
         Msg.ENTER_OR_PASTE: "Escribe o pega texto para pulir.",
@@ -155,6 +191,14 @@ _TRANSLATIONS: dict[str, dict[Msg, str]] = {
         Msg.INTERFACE_LANGUAGE: "Idioma de la interfaz:",
         Msg.OUTPUT_LANGUAGE_TOOLTIP: "El texto pulido se escribe en este idioma.\nLa entrada en cualquier idioma se traduce a él.",
         Msg.RUN_AT_STARTUP: "Ejecutar al iniciar Windows",
+        Msg.HUMAN_TYPE: "Escribir como una persona al aplicar",
+        Msg.HUMAN_TYPE_TOOLTIP: "Usar escribe el resultado letra a letra, con pausas irregulares\ny algún error que corrige, en vez de pegarlo de golpe.\nCambiar a otra ventana mientras escribe lo detiene.",
+        Msg.TYPING_SPEED: "Velocidad de escritura:",
+        Msg.TYPING_SPEED_NORMAL: "Normal",
+        Msg.TYPING_SPEED_FAST: "Rápida",
+        Msg.TYPING_SPEED_SUPER_FAST: "Muy rápida",
+        Msg.HUMAN_WRITTEN: "Resultado con aspecto humano",
+        Msg.HUMAN_WRITTEN_TOOLTIP: "Los resultados parecen escritos por una persona, no pulidos por IA:\nritmo irregular y palabras sencillas. De vez en cuando queda un pequeño descuido\n(una errata, una coma que falta); la mayoría de los resultados no tiene ninguno.",
         Msg.GOALS_TO_GENERATE: "Objetivos a generar",
         Msg.MINIMUM: "Mínimo",
         Msg.DEFAULT: "Predeterminado",
@@ -196,6 +240,7 @@ _TRANSLATIONS: dict[str, dict[Msg, str]] = {
     },
     "fr": {
         Msg.CLEAR: "Effacer",
+        Msg.STOP: "Arrêter",
         Msg.SETTINGS: "Paramètres",
         Msg.ORIGINAL_TEXT: "Texte original",
         Msg.TONE_LABEL: "Ton :",
@@ -203,12 +248,18 @@ _TRANSLATIONS: dict[str, dict[Msg, str]] = {
         Msg.USE: "Utiliser",
         Msg.COPY: "Copier",
         Msg.COPIED_EXCL: "Copié !",
+        Msg.ERR_AUTH: "Le fournisseur a refusé la clé API. Vérifiez la clé dans les Paramètres.",
+        Msg.ERR_NOT_FOUND: "Modèle ou point d'accès introuvable. Vérifiez le nom du modèle et l'URL de base dans les Paramètres.",
+        Msg.ERR_RATE_LIMIT: "La limite d'utilisation du fournisseur est atteinte. Patientez un instant puis réessayez.",
+        Msg.ERR_CONNECTION: "Impossible de joindre le fournisseur. Vérifiez l'URL de base et votre connexion internet.",
+        Msg.ERR_BAD_RESPONSE: "Le modèle a renvoyé une réponse illisible. Réessayez ou utilisez un autre modèle.",
         Msg.POLISHING: "Peaufinage…",
         Msg.POLISHING_PROGRESS: "Peaufinage… ({received}/{total})",
         Msg.POLISHED_READY: "Versions peaufinées prêtes",
         Msg.ERROR: "Erreur",
         Msg.COPIED_TO_CLIPBOARD: "Copié dans le presse-papiers ({tone} / {goal})",
         Msg.PASTED: "Collé ({tone} / {goal})",
+        Msg.TYPING_INTERRUPTED: "Saisie interrompue : texte complet copié dans le presse-papiers",
         Msg.COPIED: "Copié ({tone} / {goal})",
         Msg.EMPTY: "Vide",
         Msg.ENTER_OR_PASTE: "Saisissez ou collez le texte à peaufiner.",
@@ -232,6 +283,14 @@ _TRANSLATIONS: dict[str, dict[Msg, str]] = {
         Msg.INTERFACE_LANGUAGE: "Langue de l'interface :",
         Msg.OUTPUT_LANGUAGE_TOOLTIP: "Le texte peaufiné est rédigé dans cette langue.\nUne entrée dans n'importe quelle langue y est traduite.",
         Msg.RUN_AT_STARTUP: "Lancer au démarrage de Windows",
+        Msg.HUMAN_TYPE: "Saisir comme un humain lors de l'application",
+        Msg.HUMAN_TYPE_TOOLTIP: "Utiliser saisit le résultat lettre par lettre, avec des pauses irrégulières\net quelques fautes de frappe corrigées, au lieu de le coller d'un coup.\nPasser à une autre fenêtre pendant la saisie l'arrête.",
+        Msg.TYPING_SPEED: "Vitesse de saisie :",
+        Msg.TYPING_SPEED_NORMAL: "Normale",
+        Msg.TYPING_SPEED_FAST: "Rapide",
+        Msg.TYPING_SPEED_SUPER_FAST: "Très rapide",
+        Msg.HUMAN_WRITTEN: "Résultat d'apparence humaine",
+        Msg.HUMAN_WRITTEN_TOOLTIP: "Les résultats semblent écrits par une personne, pas peaufinés par une IA :\nrythme irrégulier et mots simples. De temps en temps, une petite imperfection subsiste\n(une coquille, une virgule manquante) ; la plupart des résultats n'en ont aucune.",
         Msg.GOALS_TO_GENERATE: "Objectifs à générer",
         Msg.MINIMUM: "Minimum",
         Msg.DEFAULT: "Par défaut",
@@ -273,6 +332,7 @@ _TRANSLATIONS: dict[str, dict[Msg, str]] = {
     },
     "de": {
         Msg.CLEAR: "Leeren",
+        Msg.STOP: "Stoppen",
         Msg.SETTINGS: "Einstellungen",
         Msg.ORIGINAL_TEXT: "Originaltext",
         Msg.TONE_LABEL: "Ton:",
@@ -280,12 +340,18 @@ _TRANSLATIONS: dict[str, dict[Msg, str]] = {
         Msg.USE: "Verwenden",
         Msg.COPY: "Kopieren",
         Msg.COPIED_EXCL: "Kopiert!",
+        Msg.ERR_AUTH: "Der Anbieter hat den API-Schlüssel abgelehnt. Prüfe den Schlüssel in den Einstellungen.",
+        Msg.ERR_NOT_FOUND: "Modell oder Endpunkt wurde nicht gefunden. Prüfe Modellname und Basis-URL in den Einstellungen.",
+        Msg.ERR_RATE_LIMIT: "Das Nutzungslimit des Anbieters ist erreicht. Warte einen Moment und versuche es erneut.",
+        Msg.ERR_CONNECTION: "Der Anbieter ist nicht erreichbar. Prüfe die Basis-URL und deine Internetverbindung.",
+        Msg.ERR_BAD_RESPONSE: "Das Modell hat eine nicht lesbare Antwort geliefert. Versuche es erneut oder nutze ein anderes Modell.",
         Msg.POLISHING: "Verfeinern…",
         Msg.POLISHING_PROGRESS: "Verfeinern… ({received}/{total})",
         Msg.POLISHED_READY: "Verfeinerte Versionen bereit",
         Msg.ERROR: "Fehler",
         Msg.COPIED_TO_CLIPBOARD: "In die Zwischenablage kopiert ({tone} / {goal})",
         Msg.PASTED: "Eingefügt ({tone} / {goal})",
+        Msg.TYPING_INTERRUPTED: "Tippen unterbrochen - vollständiger Text in die Zwischenablage kopiert",
         Msg.COPIED: "Kopiert ({tone} / {goal})",
         Msg.EMPTY: "Leer",
         Msg.ENTER_OR_PASTE: "Text zum Verfeinern eingeben oder einfügen.",
@@ -309,6 +375,14 @@ _TRANSLATIONS: dict[str, dict[Msg, str]] = {
         Msg.INTERFACE_LANGUAGE: "Oberflächensprache:",
         Msg.OUTPUT_LANGUAGE_TOOLTIP: "Der verfeinerte Text wird in dieser Sprache verfasst.\nEingaben in jeder Sprache werden in sie übersetzt.",
         Msg.RUN_AT_STARTUP: "Beim Windows-Start ausführen",
+        Msg.HUMAN_TYPE: "Beim Anwenden wie ein Mensch tippen",
+        Msg.HUMAN_TYPE_TOOLTIP: "Verwenden tippt das Ergebnis Buchstabe für Buchstabe, mit ungleichmäßigen Pausen\nund gelegentlichen korrigierten Tippfehlern, statt es auf einmal einzufügen.\nEin Wechsel in ein anderes Fenster während des Tippens bricht es ab.",
+        Msg.TYPING_SPEED: "Tippgeschwindigkeit:",
+        Msg.TYPING_SPEED_NORMAL: "Normal",
+        Msg.TYPING_SPEED_FAST: "Schnell",
+        Msg.TYPING_SPEED_SUPER_FAST: "Sehr schnell",
+        Msg.HUMAN_WRITTEN: "Menschlich wirkende Ausgabe",
+        Msg.HUMAN_WRITTEN_TOOLTIP: "Ergebnisse lesen sich wie von einem Menschen getippt, nicht von KI geglättet:\nungleichmäßiger Rhythmus und einfache Wörter. Hin und wieder bleibt ein kleiner Flüchtigkeitsfehler\n(ein Tippfehler, ein fehlendes Komma) stehen; die meisten Ergebnisse haben keinen.",
         Msg.GOALS_TO_GENERATE: "Zu generierende Ziele",
         Msg.MINIMUM: "Minimum",
         Msg.DEFAULT: "Standard",
@@ -350,6 +424,7 @@ _TRANSLATIONS: dict[str, dict[Msg, str]] = {
     },
     "ja": {
         Msg.CLEAR: "クリア",
+        Msg.STOP: "停止",
         Msg.SETTINGS: "設定",
         Msg.ORIGINAL_TEXT: "元のテキスト",
         Msg.TONE_LABEL: "トーン:",
@@ -357,12 +432,18 @@ _TRANSLATIONS: dict[str, dict[Msg, str]] = {
         Msg.USE: "使用",
         Msg.COPY: "コピー",
         Msg.COPIED_EXCL: "コピーしました!",
+        Msg.ERR_AUTH: "プロバイダーがAPIキーを拒否しました。設定でキーを確認してください。",
+        Msg.ERR_NOT_FOUND: "モデルまたはエンドポイントが見つかりません。設定でモデル名とベースURLを確認してください。",
+        Msg.ERR_RATE_LIMIT: "プロバイダーのレート制限に達しました。しばらく待ってからもう一度お試しください。",
+        Msg.ERR_CONNECTION: "プロバイダーに接続できません。ベースURLとインターネット接続を確認してください。",
+        Msg.ERR_BAD_RESPONSE: "モデルの応答を読み取れませんでした。もう一度試すか、別のモデルを使用してください。",
         Msg.POLISHING: "推敲中…",
         Msg.POLISHING_PROGRESS: "推敲中… ({received}/{total})",
         Msg.POLISHED_READY: "推敲されたバージョンが準備できました",
         Msg.ERROR: "エラー",
         Msg.COPIED_TO_CLIPBOARD: "クリップボードにコピーしました ({tone} / {goal})",
         Msg.PASTED: "貼り付けました ({tone} / {goal})",
+        Msg.TYPING_INTERRUPTED: "入力が中断されました - 全文をクリップボードにコピーしました",
         Msg.COPIED: "コピーしました ({tone} / {goal})",
         Msg.EMPTY: "空",
         Msg.ENTER_OR_PASTE: "推敲するテキストを入力または貼り付けてください。",
@@ -386,6 +467,14 @@ _TRANSLATIONS: dict[str, dict[Msg, str]] = {
         Msg.INTERFACE_LANGUAGE: "インターフェース言語:",
         Msg.OUTPUT_LANGUAGE_TOOLTIP: "推敲されたテキストはこの言語で書かれます。\nどの言語の入力もこの言語に翻訳されます。",
         Msg.RUN_AT_STARTUP: "Windows起動時に実行",
+        Msg.HUMAN_TYPE: "適用時に人間のように入力する",
+        Msg.HUMAN_TYPE_TOOLTIP: "「使用」で結果を一度に貼り付ける代わりに、不規則な間隔で\n1文字ずつ入力し、ときどき打ち間違えて修正します。\n入力中に別のウィンドウへ切り替えると停止します。",
+        Msg.TYPING_SPEED: "入力速度:",
+        Msg.TYPING_SPEED_NORMAL: "標準",
+        Msg.TYPING_SPEED_FAST: "速い",
+        Msg.TYPING_SPEED_SUPER_FAST: "とても速い",
+        Msg.HUMAN_WRITTEN: "人間が書いたような出力",
+        Msg.HUMAN_WRITTEN_TOOLTIP: "結果がAIの推敲ではなく人が打った文章に見えるようにします:\n不揃いなリズムと平易な言葉で書きます。ごくまれに小さなミス\n(誤字、読点の抜けなど)が残りますが、ほとんどの結果にはありません。",
         Msg.GOALS_TO_GENERATE: "生成する目標",
         Msg.MINIMUM: "最小",
         Msg.DEFAULT: "デフォルト",
@@ -427,6 +516,7 @@ _TRANSLATIONS: dict[str, dict[Msg, str]] = {
     },
     "ko": {
         Msg.CLEAR: "지우기",
+        Msg.STOP: "중지",
         Msg.SETTINGS: "설정",
         Msg.ORIGINAL_TEXT: "원본 텍스트",
         Msg.TONE_LABEL: "톤:",
@@ -434,12 +524,18 @@ _TRANSLATIONS: dict[str, dict[Msg, str]] = {
         Msg.USE: "사용",
         Msg.COPY: "복사",
         Msg.COPIED_EXCL: "복사됨!",
+        Msg.ERR_AUTH: "제공업체가 API 키를 거부했습니다. 설정에서 키를 확인하세요.",
+        Msg.ERR_NOT_FOUND: "모델 또는 엔드포인트를 찾을 수 없습니다. 설정에서 모델 이름과 기본 URL을 확인하세요.",
+        Msg.ERR_RATE_LIMIT: "제공업체의 사용 한도에 도달했습니다. 잠시 후 다시 시도하세요.",
+        Msg.ERR_CONNECTION: "제공업체에 연결할 수 없습니다. 기본 URL과 인터넷 연결을 확인하세요.",
+        Msg.ERR_BAD_RESPONSE: "모델의 응답을 읽을 수 없습니다. 다시 시도하거나 다른 모델을 사용하세요.",
         Msg.POLISHING: "다듬는 중…",
         Msg.POLISHING_PROGRESS: "다듬는 중… ({received}/{total})",
         Msg.POLISHED_READY: "다듬어진 버전 준비 완료",
         Msg.ERROR: "오류",
         Msg.COPIED_TO_CLIPBOARD: "클립보드에 복사됨 ({tone} / {goal})",
         Msg.PASTED: "붙여넣음 ({tone} / {goal})",
+        Msg.TYPING_INTERRUPTED: "입력이 중단됨 - 전체 텍스트를 클립보드에 복사했습니다",
         Msg.COPIED: "복사됨 ({tone} / {goal})",
         Msg.EMPTY: "비어 있음",
         Msg.ENTER_OR_PASTE: "다듬을 텍스트를 입력하거나 붙여넣으세요.",
@@ -463,6 +559,14 @@ _TRANSLATIONS: dict[str, dict[Msg, str]] = {
         Msg.INTERFACE_LANGUAGE: "인터페이스 언어:",
         Msg.OUTPUT_LANGUAGE_TOOLTIP: "다듬어진 텍스트는 이 언어로 작성됩니다.\n어떤 언어의 입력도 이 언어로 번역됩니다.",
         Msg.RUN_AT_STARTUP: "Windows 시작 시 실행",
+        Msg.HUMAN_TYPE: "적용할 때 사람처럼 입력",
+        Msg.HUMAN_TYPE_TOOLTIP: "'사용' 시 결과를 한 번에 붙여넣는 대신 불규칙한 간격으로\n한 글자씩 입력하며, 가끔 오타를 내고 고칩니다.\n입력 중 다른 창으로 전환하면 중단됩니다.",
+        Msg.TYPING_SPEED: "입력 속도:",
+        Msg.TYPING_SPEED_NORMAL: "보통",
+        Msg.TYPING_SPEED_FAST: "빠르게",
+        Msg.TYPING_SPEED_SUPER_FAST: "매우 빠르게",
+        Msg.HUMAN_WRITTEN: "사람이 쓴 것 같은 출력",
+        Msg.HUMAN_WRITTEN_TOOLTIP: "결과가 AI가 다듬은 글이 아니라 사람이 직접 친 글처럼 읽힙니다:\n고르지 않은 리듬과 쉬운 단어로 씁니다. 아주 가끔 작은 실수\n(오타, 빠진 쉼표)가 남지만 대부분의 결과에는 없습니다.",
         Msg.GOALS_TO_GENERATE: "생성할 목표",
         Msg.MINIMUM: "최소",
         Msg.DEFAULT: "기본값",

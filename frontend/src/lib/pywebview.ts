@@ -42,6 +42,10 @@ export interface Bootstrap {
   translateLanguage: string;
   uiLanguageCode: string;
   autorun: boolean;
+  humanType: boolean;
+  humanWritten: boolean;
+  typingSpeed: string;
+  typingSpeeds: ToneInfo[];
   theme: string | null;
   polishHotkey: string;
   translateHotkey: string;
@@ -55,6 +59,9 @@ export interface SettingsPayload {
   translateLanguage: string;
   uiLanguage: string;
   autorun: boolean;
+  humanType: boolean;
+  humanWritten: boolean;
+  typingSpeed: string;
   context: string;
   goals: string[];
 }
@@ -79,6 +86,8 @@ export interface PolishResult {
 export interface UsePolishedResult {
   ok: boolean;
   pasted?: boolean;
+  // Human typing stopped part-way; the full intended text is on the clipboard.
+  interrupted?: boolean;
 }
 
 export interface HistoryEntry {
@@ -111,6 +120,7 @@ export interface PywebviewApi {
   ): Promise<UsePolishedResult>;
   copy_text(text: string): Promise<{ ok: boolean }>;
   translate(text: string): Promise<{ ok: boolean; error?: string }>;
+  cancel_job(kind: "polish" | "translate"): Promise<{ ok: boolean }>;
   get_history(page: number, pageSize: number): Promise<GetHistoryResult>;
   clear_history_action(): Promise<{ ok: boolean }>;
   open_url(url: string): Promise<void>;
@@ -136,9 +146,15 @@ declare global {
     onPolishError?: (originalText: string, error: string) => void;
     onTranslateDone?: (result: string) => void;
     onTranslateError?: (error: string) => void;
+    // A running job was terminated because a job of the other kind started.
+    onJobCancelled?: (kind: "polish" | "translate") => void;
     onUpdateAvailable?: (version: string) => void;
   }
 }
+
+// window.onJobCancelled is a single global, but both the Polish and Translate hooks need to
+// hear it - App.tsx assigns it once and re-dispatches it as this DOM event.
+export const JOB_CANCELLED_EVENT = "grammar-ai:job-cancelled";
 
 export function api(): PywebviewApi {
   if (!window.pywebview?.api) {

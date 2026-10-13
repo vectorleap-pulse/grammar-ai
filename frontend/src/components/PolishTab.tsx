@@ -7,6 +7,7 @@ import { ResultCard, type ResultCardHandle } from "@/components/ResultCard";
 import { useBootstrap } from "@/hooks/useBootstrap";
 import { useAlertConfirm } from "@/hooks/useAlertConfirm";
 import { usePolish } from "@/hooks/usePolish";
+import { statusColorClass } from "@/lib/status";
 import { cn } from "@/lib/utils";
 
 export interface PolishTabHandle {
@@ -52,7 +53,9 @@ export const PolishTab = forwardRef<PolishTabHandle, PolishTabProps>(function Po
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (!active || !e.altKey) return;
-      const match = /^Digit([0-9])$/.exec(e.code);
+      // e.code is empty for keys injected without a scan code (remote-desktop clients,
+      // on-screen and remapping tools), so fall back to the character itself.
+      const match = /^Digit([0-9])$/.exec(e.code) ?? /^([0-9])$/.exec(e.key);
       if (!match) return;
       const tag = (document.activeElement as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
@@ -70,24 +73,28 @@ export const PolishTab = forwardRef<PolishTabHandle, PolishTabProps>(function Po
 
   return (
     <div className={cn("flex flex-col gap-2", !active && "hidden")}>
+      {/* The row has to fit the fixed-width window in every UI language: the run button and
+          the tone select give up width (min-w-0, truncating) before the Clear button is
+          pushed off-screen - Japanese tone names are wider than the select's nominal width. */}
       <div className="flex items-center gap-1.5">
+        {/* While a run is in flight the same button stops it. */}
         <Button
           type="button"
           size="sm"
-          className="w-40 text-sm"
-          disabled={polish.busy}
-          onClick={triggerFromButton}
+          variant={polish.busy ? "outline" : "default"}
+          className="w-40 min-w-0 shrink text-sm"
+          onClick={polish.busy ? polish.stop : triggerFromButton}
         >
-          {boot.strings.POLISH} ({boot.polishHotkey})
+          {polish.busy ? boot.strings.STOP : `${boot.strings.POLISH} (${boot.polishHotkey})`}
         </Button>
         <span className="flex-1" />
         <label className="whitespace-nowrap text-sm text-muted-foreground">{boot.strings.TONE_LABEL}</label>
         <Select value={polish.tone} onValueChange={(v) => v !== null && polish.onToneChange(v)}>
-          <SelectTrigger size="sm" className="w-40">
+          <SelectTrigger size="sm" className="w-40 min-w-0 shrink">
             {/* base-ui's Select.Value shows the raw value (tone.value, e.g. "professional")
                 unless told how to render it - it doesn't look up the matching SelectItem's
                 label on its own like Radix does. */}
-            <SelectValue>
+            <SelectValue className="block min-w-0 truncate">
               {(value: string | null) => (value ? toneMetaByValue.get(value)?.label : null)}
             </SelectValue>
           </SelectTrigger>
@@ -104,6 +111,7 @@ export const PolishTab = forwardRef<PolishTabHandle, PolishTabProps>(function Po
           type="button"
           variant="outline"
           size="icon-sm"
+          className="shrink-0"
           title={boot.strings.CLEAR}
           aria-label={boot.strings.CLEAR}
           onClick={polish.clear}
@@ -125,8 +133,8 @@ export const PolishTab = forwardRef<PolishTabHandle, PolishTabProps>(function Po
         />
       </div>
 
-      <div className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-muted-foreground">
-        <span>
+      <div className="mt-1 flex flex-wrap items-center gap-x-1.5 text-sm font-semibold text-muted-foreground">
+        <span className="shrink-0">
           {boot.strings.POLISHED_VERSIONS}: {outputLanguageLabel()}
         </span>
         {polish.busy ? (
@@ -134,6 +142,12 @@ export const PolishTab = forwardRef<PolishTabHandle, PolishTabProps>(function Po
             <Loader2Icon className="size-3.5 animate-spin" />
           </span>
         ) : null}
+        <span
+          role="status"
+          className={cn("ml-auto text-right font-normal", statusColorClass(polish.status.color))}
+        >
+          {polish.status.text}
+        </span>
       </div>
 
       <div className="flex flex-col gap-1.5">

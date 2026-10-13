@@ -105,6 +105,15 @@ GOALS_PRESET_DEFAULT: list[Goal] = [
 HOTKEY: str = "Ctrl+Alt+S"
 TRANSLATE_HOTKEY: str = "Ctrl+Alt+D"
 
+# Human typing ("type like a human" setting): speed name -> multiplier applied to
+# every pause in app/core/humantype.py. Normal averages about 110ms per character.
+DEFAULT_TYPING_SPEED = "normal"
+TYPING_SPEEDS: dict[str, float] = {
+    "normal": 1.0,
+    "fast": 0.5,
+    "super_fast": 0.2,
+}
+
 # Auto-updater
 RELEASES_API = "https://api.github.com/repos/vectorleap-pulse/grammar-ai/releases/latest"
 UPDATE_CHECK_INTERVAL_MS = 5 * 60 * 1000

@@ -8,6 +8,10 @@ clipboard contents afterward. This mirrors hotkey.py's capture mechanism (same
 clipboard-blank/simulate-keys/poll/restore family, applied to writing instead of
 reading), trading the same AV-heuristic risk for compatibility with apps where a
 real simulated paste succeeds but direct UI Automation writes don't.
+
+With the "type like a human" setting on, the final paste is replaced by typing the
+polished text character by character (see humantype.py); the text around it is
+still pasted.
 """
 
 import ctypes
@@ -15,6 +19,8 @@ import re
 import sys
 import threading
 import time
+from enum import StrEnum
+from typing import Callable, Optional
 
 from loguru import logger
 
@@ -24,6 +30,25 @@ from app.core.clipboard import (
     poll_clipboard,
     wait_for_keys_released,
 )
+from app.core.humantype import arm_typing, stop_requested, type_text
+
+# Given to the target app to read the clipboard after a simulated Ctrl+V that is
+# followed by more input (human typing pastes the text before the selection, then
+# types) - without it the first keystrokes can overtake a paste the app hasn't
+# processed yet.
+_PASTE_SETTLE_SECONDS = 0.12
+
+
+class PasteOutcome(StrEnum):
+    PASTED = "pasted"
+    # Nothing was written to the target field; the caller should fall back to a
+    # plain clipboard copy.
+    FAILED = "failed"
+    # Human typing stopped part-way, leaving the field half-written. The full
+    # intended field content is on the clipboard (not the user's previous
+    # clipboard contents), so one select-all + paste finishes the job.
+    INTERRUPTED = "interrupted"
+
 
 # Best-effort buffer given to the target app to finish reading the clipboard after
 # a simulated Ctrl+V before the original clipboard contents are restored over it -
@@ -141,13 +166,73 @@ def _finish_restore(value: str, *, delayed: bool) -> None:
     restore()
 
 
-def restore_focus_and_paste(hwnd: int, original: str, polished: str) -> bool:
+def _type_replacement(hwnd: int, prefix: str, polished: str, suffix: str, speed: float) -> bool:
+    """Human-typing counterpart of the select-all + paste: with the whole field
+    selected, paste `prefix`, type `polished`, then paste `suffix`. Only the
+    polished text is typed - retyping the untouched text around it would be slow
+    and pointless. Returns False if it stopped before the field was complete.
+    """
+    assert pyautogui is not None and pyperclip is not None
+    user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+
+    def still_focused() -> bool:
+        return user32.GetForegroundWindow() == hwnd
+
+    def paste(value: str) -> None:
+        pyperclip.copy(value)
+        pyautogui.hotkey("ctrl", "v")
+        time.sleep(_PASTE_SETTLE_SECONDS)
+
+    if prefix:
+        paste(prefix)
+    else:
+        # Nothing to paste over the selection, so clear it - otherwise a typo on
+        # the very first character would leave the old content in place of it.
+        pyautogui.press("backspace")
+
+    if not type_text(_normalize_newlines(polished), still_focused=still_focused, speed=speed):
+        return False
+
+    if suffix:
+        if not still_focused():
+            return False
+        paste(suffix)
+    return True
+
+
+def wait_for_paste_idle(timeout: float = 2.5) -> None:
+    """Block until no paste-back is in flight - its deferred clipboard restore
+    included - or `timeout` elapses.
+
+    For hotkey capture, which works the same physical clipboard: started while a
+    paste-back still holds it, the capture would read that call's text as the
+    captured selection, or have its own restore overwritten by the other's.
+    """
+    if _paste_lock.acquire(timeout=timeout):
+        _paste_lock.release()
+
+
+def restore_focus_and_paste(
+    hwnd: int,
+    original: str,
+    polished: str,
+    *,
+    human_type: bool = False,
+    typing_speed: float = 1.0,
+    on_typing_start: Optional[Callable[[], None]] = None,
+) -> PasteOutcome:
     """Replace `original` with `polished` in whatever window `hwnd` refers to.
 
-    Returns True on success. Restores the user's clipboard contents afterward.
+    With `human_type`, the polished text is typed in character by character
+    instead of pasted, with every pause scaled by `typing_speed` (a multiplier
+    from `TYPING_SPEEDS`); `on_typing_start` runs once the field's content has been
+    verified, right before typing begins.
+
+    Restores the user's clipboard contents afterward, except for
+    `PasteOutcome.INTERRUPTED` (see there).
     """
     if not _IS_WIN or not hwnd or pyautogui is None or pyperclip is None:
-        return False
+        return PasteOutcome.FAILED
 
     # The in-app Alt+Number "Use" shortcut fires on key-down, while Alt may still be
     # physically held - simulating Ctrl+A/C/V before that clears risks it combining
@@ -159,27 +244,30 @@ def restore_focus_and_paste(hwnd: int, original: str, polished: str) -> bool:
         logger.warning(
             "Alt still held after timeout - aborting paste-back to avoid corrupting target field"
         )
-        return False
+        return PasteOutcome.FAILED
 
     if not _paste_lock.acquire(timeout=_PASTE_LOCK_TIMEOUT_SECONDS):
         logger.warning("Another paste-back is still in progress - aborting")
-        return False
+        return PasteOutcome.FAILED
 
+    arm_typing()
     bring_to_foreground(hwnd)
     time.sleep(0.05)
     if ctypes.windll.user32.GetForegroundWindow() != hwnd:  # type: ignore[attr-defined]
         logger.warning("Could not bring original window to foreground for paste-back")
         _paste_lock.release()
-        return False
+        return PasteOutcome.FAILED
 
     try:
         original_clipboard = pyperclip.paste()
     except Exception as e:
         logger.warning(f"Failed to read clipboard before paste-back - aborting: {e}")
         _paste_lock.release()
-        return False
+        return PasteOutcome.FAILED
 
     paste_sent = False
+    # What the clipboard is left holding once this call is done.
+    final_clipboard = original_clipboard or ""
     try:
         pyperclip.copy("")
         pyautogui.hotkey("ctrl", "a")
@@ -208,7 +296,7 @@ def restore_focus_and_paste(hwnd: int, original: str, polished: str) -> bool:
                 # the field, rather than leaving everything highlighted with
                 # no indication the paste-back was aborted.
                 pyautogui.press("home")
-            return False
+            return PasteOutcome.FAILED
 
         # Splice around the matched span in `current`'s own, unmodified
         # coordinates so any text outside the match - including its original
@@ -223,13 +311,40 @@ def restore_focus_and_paste(hwnd: int, original: str, polished: str) -> bool:
         # foreground check from ~half a second earlier.
         if ctypes.windll.user32.GetForegroundWindow() != hwnd:  # type: ignore[attr-defined]
             logger.warning("Foreground window changed before paste-back - aborting")
-            return False
+            return PasteOutcome.FAILED
+
+        if human_type:
+            if stop_requested():
+                # A hotkey fired while the field was being read: its capture is
+                # about to work this same window, so don't start rewriting it.
+                logger.info("Stop requested before human typing began - aborting")
+                return PasteOutcome.FAILED
+            if on_typing_start is not None:
+                on_typing_start()
+            pyautogui.hotkey("ctrl", "a")
+            # From here on the field is being rewritten piece by piece, so the
+            # clipboard restore is always the delayed kind, and stopping early -
+            # an exception included (e.g. pyautogui's mouse-in-corner fail-safe,
+            # which a typing run is long enough to trip) - leaves it incomplete.
+            paste_sent = True
+            try:
+                completed = _type_replacement(
+                    hwnd, current[:start], polished, current[end:], typing_speed
+                )
+            except Exception as e:
+                logger.warning(f"Human typing failed part-way: {type(e).__name__}: {e}")
+                completed = False
+            if not completed:
+                final_clipboard = replacement
+                return PasteOutcome.INTERRUPTED
+            logger.debug("Typed via simulated keystrokes")
+            return PasteOutcome.PASTED
 
         pyperclip.copy(replacement)
         pyautogui.hotkey("ctrl", "a")
         pyautogui.hotkey("ctrl", "v")
         paste_sent = True
         logger.debug("Pasted via clipboard/simulated Ctrl+V")
-        return True
+        return PasteOutcome.PASTED
     finally:
-        _finish_restore(original_clipboard or "", delayed=paste_sent)
+        _finish_restore(final_clipboard, delayed=paste_sent)

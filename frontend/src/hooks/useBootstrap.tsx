@@ -63,6 +63,9 @@ export function BootstrapProvider({ children }: { children: ReactNode }) {
           },
           translateLanguage: payload.translateLanguage,
           autorun: payload.autorun,
+          humanType: payload.humanType,
+          humanWritten: payload.humanWritten,
+          typingSpeed: payload.typingSpeed,
           selectedGoals: payload.goals,
         };
       });

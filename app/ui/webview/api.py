@@ -17,9 +17,11 @@ from typing import Any, Optional
 
 import webview
 from loguru import logger
+from openai import APIConnectionError
 
 from app.config import (
     APP_NAME,
+    DEFAULT_TYPING_SPEED,
     GOALS,
     GOALS_PRESET_DEFAULT,
     GOALS_PRESET_MIN,
@@ -28,32 +30,39 @@ from app.config import (
     OUTPUT_LANGUAGES,
     TONES,
     TRANSLATE_HOTKEY,
+    TYPING_SPEEDS,
     UI_LANGUAGES,
     UPDATE_CHECK_INTERVAL_MS,
 )
 from app.core import single_instance, updater
 from app.core.autorun import configure_autorun
-from app.core.focus import bring_to_foreground, restore_focus_and_paste
+from app.core.focus import PasteOutcome, bring_to_foreground, restore_focus_and_paste
 from app.core.hotkey import MOD_ALT, MOD_CONTROL, HotkeyManager
-from app.core.llm import check_connection, polish_text, translate_text
+from app.core.llm import Cancelled, CancelToken, check_connection, polish_text, translate_text
 from app.db.database import (
     clear_history,
     get_history_count,
     load_autorun,
     load_config,
     load_history,
+    load_human_type,
+    load_human_written,
     load_selected_goals,
     load_selected_tone,
     load_theme,
     load_translate_language,
+    load_typing_speed,
     load_ui_language,
     save_autorun,
     save_config,
     save_history,
+    save_human_type,
+    save_human_written,
     save_selected_goals,
     save_selected_tone,
     save_theme,
     save_translate_language,
+    save_typing_speed,
     save_ui_language,
 )
 from app.i18n import Msg, goal_description, goal_name, t, tone_name
@@ -63,6 +72,49 @@ try:
     import pyperclip
 except ImportError:  # pragma: no cover - Windows-only runtime dependency
     pyperclip = None  # type: ignore[assignment]
+
+
+_TYPING_SPEED_LABELS = {
+    "normal": Msg.TYPING_SPEED_NORMAL,
+    "fast": Msg.TYPING_SPEED_FAST,
+    "super_fast": Msg.TYPING_SPEED_SUPER_FAST,
+}
+
+# How long a hotkey capture waits for the page to finish loading before giving up.
+_PAGE_READY_TIMEOUT_SECONDS = 15.0
+
+
+def _describe_llm_error(exc: Exception) -> str:
+    """Error text for the page: what went wrong and what to do about it, in the UI
+    language, followed by the provider's own message when there is one.
+
+    `str(exc)` alone is the SDK's debugging form (`Error code: 401 - {'error': ...}`)
+    or, for a reply that isn't the JSON Polish asked for, a parser position.
+    """
+    status = getattr(exc, "status_code", None)
+    if isinstance(exc, json.JSONDecodeError):
+        return t(Msg.ERR_BAD_RESPONSE)
+    if status in (401, 403):
+        summary = t(Msg.ERR_AUTH)
+    elif status == 404:
+        summary = t(Msg.ERR_NOT_FOUND)
+    elif status == 429:
+        summary = t(Msg.ERR_RATE_LIMIT)
+    elif isinstance(exc, APIConnectionError):
+        summary = t(Msg.ERR_CONNECTION)
+    else:
+        summary = ""
+
+    body = getattr(exc, "body", None)
+    detail = ""
+    if isinstance(body, dict):
+        error = body.get("error")
+        detail = (
+            (error.get("message") if isinstance(error, dict) else None) or body.get("message") or ""
+        )
+    if not isinstance(detail, str) or not detail:
+        detail = "" if isinstance(exc, APIConnectionError) and summary else str(exc)
+    return "\n\n".join(part for part in (summary, detail) if part)
 
 
 def _js(value: Any) -> str:
@@ -81,6 +133,10 @@ class Api:
         self._update_check_stop = threading.Event()
         self._update_check_thread: Optional[threading.Thread] = None
         self._restarting = False
+        # The one polish/translate call allowed to be in flight: its kind
+        # ("polish"/"translate") and the token that terminates it.
+        self._job_lock = threading.Lock()
+        self._job: Optional[tuple[str, CancelToken]] = None
         self._polish_hotkey = HotkeyManager(
             self._on_polish_hotkey,
             modifiers=MOD_CONTROL | MOD_ALT,
@@ -131,6 +187,15 @@ class Api:
         finally:
             self._tray_icon = None
 
+    def _notify(self, message: str) -> None:
+        """Best-effort tray balloon, for news the user must get while the window is hidden."""
+        if self._tray_icon is None:
+            return
+        try:
+            self._tray_icon.notify(message, APP_NAME)
+        except Exception as exc:
+            logger.debug(f"tray notify failed: {exc}")
+
     def _eval(self, js: str) -> None:
         if self._window is None:
             return
@@ -139,15 +204,90 @@ class Api:
         except Exception as e:
             logger.debug(f"evaluate_js failed: {e}")
 
+    # ------------------------------------------------------------------ jobs
+
+    def _begin_job(self, kind: str) -> CancelToken:
+        """Register a new polish/translate run, terminating whichever one is running.
+
+        Only one run is ever in flight, across both kinds: a new Polish also ends a
+        running Translate and vice versa. The run being replaced gets its request
+        closed (see CancelToken) and never pushes a result. A replaced run of the
+        *other* kind is reported to the page, since nothing else would take that
+        tab out of its busy state; a same-kind one needs no report, as the new run
+        has already reset that tab.
+        """
+        token = CancelToken()
+        with self._job_lock:
+            previous, self._job = self._job, (kind, token)
+        if previous is not None:
+            prev_kind, prev_token = previous
+            prev_token.cancel()
+            logger.info(f"Terminated running {prev_kind} for new {kind}")
+            if prev_kind != kind:
+                self._eval(f"window.onJobCancelled({_js(prev_kind)})")
+        return token
+
+    def cancel_job(self, kind: str) -> dict:
+        """Terminate the running polish/translate of `kind`, if there is one (Clear)."""
+        with self._job_lock:
+            job = self._job
+            if job is None or job[0] != kind:
+                return {"ok": True}
+            self._job = None
+        job[1].cancel()
+        logger.info(f"Terminated running {kind} on request")
+        return {"ok": True}
+
+    def _end_job(self, token: CancelToken) -> bool:
+        """Retire a finished run. True if it was still the current one - only then
+        may its outcome be pushed to the page.
+
+        Deciding this under the same lock `_begin_job()` swaps jobs under is what
+        keeps the two consistent: a run either retires here first (so a newer run
+        finds nothing to terminate and sends no cancel notice) or is replaced first
+        (so it returns False and pushes nothing). Checking `token.cancelled` and
+        pushing as two separate steps would let a cancel land in between.
+        """
+        with self._job_lock:
+            if self._job is not None and self._job[1] is token:
+                self._job = None
+                return True
+        return False
+
     # ------------------------------------------------------------------ hotkeys
 
     def _on_polish_hotkey(self, text: str) -> None:
-        self._eval(f"window.onHotkeyCapture('polish', {_js(text)})")
-        self._show_window()
+        self._deliver_capture("polish", text)
 
     def _on_translate_hotkey(self, text: str) -> None:
-        self._eval(f"window.onHotkeyCapture('translate', {_js(text)})")
+        self._deliver_capture("translate", text)
+
+    def _deliver_capture(self, kind: str, text: str) -> None:
+        """Hand a hotkey capture to the page and show the window.
+
+        The hotkeys are live as soon as the window object exists, but the page
+        only assigns `window.onHotkeyCapture` once React has mounted - a hotkey
+        pressed in the first seconds after launch (routine with autorun's
+        `--tray-only` start) would otherwise be dropped with nothing but an
+        empty window to show for it. So wait for the handler before pushing.
+        """
         self._show_window()
+        if self._window is None:
+            return
+        deadline = time.monotonic() + _PAGE_READY_TIMEOUT_SECONDS
+        while True:
+            try:
+                ready = self._window.evaluate_js("typeof window.onHotkeyCapture === 'function'")
+            except Exception as e:
+                logger.debug(f"page readiness check failed: {e}")
+                ready = False
+            if ready:
+                break
+            if time.monotonic() >= deadline:
+                logger.warning(f"Page not ready - dropping {kind} hotkey capture")
+                return
+            time.sleep(0.2)
+        self._eval(f"window.onHotkeyCapture({_js(kind)}, {_js(text)})")
 
     def _show_window(self) -> None:
         if self._window is None:
@@ -161,6 +301,39 @@ class Api:
             bring_to_foreground(self._window.native.Handle.ToInt64())  # type: ignore[attr-defined]
         except Exception as e:
             logger.debug(f"show_window failed: {e}")
+        self._focus_page()
+
+    def _focus_page(self) -> None:
+        """Put keyboard focus inside the page, not just on the window around it.
+
+        pywebview focuses its WebView2 control once, when the window is first shown.
+        After a hide/show (every hotkey use once the app lives in the tray) the
+        window comes back as the foreground window but the page itself has no
+        focus, so its key handlers - Alt+1..0 to Use a result, Escape to close -
+        stay dead until the user clicks into it. Best-effort: this reaches into
+        pywebview's WinForms form, which is not public API.
+        """
+        if self._window is None:
+            return
+        try:
+            from System import Action  # type: ignore[import-not-found]
+
+            form: Any = self._window.native  # type: ignore[attr-defined]
+
+            def focus() -> None:
+                form.browser.webview.Focus()
+
+            form.Invoke(Action(focus))
+        except Exception as e:
+            logger.debug(f"focus_page failed: {e}")
+            return
+        # Focusing the control makes the browser focus the page's first focusable
+        # element (a titlebar button), where a stray Space/Enter would press it.
+        # Drop that, leaving the page focused with nothing in particular selected.
+        self._eval(
+            "(() => { const el = document.activeElement;"
+            " if (el && el.tagName === 'BUTTON') el.blur(); })()"
+        )
 
     def _poll_show_signal(self) -> None:
         while True:
@@ -196,6 +369,12 @@ class Api:
             "translateLanguage": load_translate_language(),
             "uiLanguageCode": load_ui_language(),
             "autorun": load_autorun(),
+            "humanType": load_human_type(),
+            "humanWritten": load_human_written(),
+            "typingSpeed": load_typing_speed(),
+            "typingSpeeds": [
+                {"value": speed, "label": t(_TYPING_SPEED_LABELS[speed])} for speed in TYPING_SPEEDS
+            ],
             "theme": load_theme(),
             "polishHotkey": HOTKEY,
             "translateHotkey": TRANSLATE_HOTKEY,
@@ -235,6 +414,10 @@ class Api:
         autorun = bool(payload.get("autorun"))
         save_autorun(autorun)
         configure_autorun(autorun)
+        save_human_type(bool(payload.get("humanType")))
+        save_human_written(bool(payload.get("humanWritten")))
+        typing_speed = payload.get("typingSpeed")
+        save_typing_speed(typing_speed if typing_speed in TYPING_SPEEDS else DEFAULT_TYPING_SPEED)
 
         prev_ui_lang = load_ui_language()
         ui_lang = UI_LANGUAGES.get(payload.get("uiLanguage", ""), "en")
@@ -359,8 +542,12 @@ class Api:
 
         goals = load_selected_goals()
         config = self._config
+        human_written = load_human_written()
+        token = self._begin_job("polish")
 
         def on_result(result) -> None:
+            if token.cancelled:
+                return
             self._eval(
                 f"window.onPolishResult({_js(text)}, "
                 f"{_js({'goal': result.goal.value, 'text': result.text, 'tone': tone.value})})"
@@ -368,11 +555,27 @@ class Api:
 
         def worker() -> None:
             try:
-                polish_text(text, tone, config, goals=goals, on_result=on_result)
-                self._eval(f"window.onPolishDone({_js(text)})")
+                polish_text(
+                    text,
+                    tone,
+                    config,
+                    goals=goals,
+                    on_result=on_result,
+                    human_written=human_written,
+                    cancel=token,
+                )
+                if self._end_job(token):
+                    self._eval(f"window.onPolishDone({_js(text)})")
+            except Cancelled:
+                logger.info("Polish terminated")
             except Exception as exc:
                 logger.error(f"LLM error: {exc}")
-                self._eval(f"window.onPolishError({_js(text)}, {_js(str(exc))})")
+                if self._end_job(token):
+                    self._eval(
+                        f"window.onPolishError({_js(text)}, {_js(_describe_llm_error(exc))})"
+                    )
+            finally:
+                self._end_job(token)
 
         threading.Thread(target=worker, daemon=True).start()
         return {"ok": True}
@@ -385,10 +588,29 @@ class Api:
             return {"ok": False}
         save_history(original, text, tone, goal)
         hwnd = self._polish_hotkey.last_hwnd
-        pasted = restore_focus_and_paste(hwnd, original, text)
-        if not pasted and pyperclip is not None:
+        # Typing takes a while and the user will want to watch it land, so get this
+        # window out of the way as soon as typing is about to start.
+        outcome = restore_focus_and_paste(
+            hwnd,
+            original,
+            text,
+            human_type=load_human_type(),
+            typing_speed=TYPING_SPEEDS[load_typing_speed()],
+            on_typing_start=self.hide_to_tray,
+        )
+        # Not for INTERRUPTED: focus.py already left the full intended field content
+        # on the clipboard, which this would replace with just the polished part.
+        if outcome is PasteOutcome.FAILED and pyperclip is not None:
             pyperclip.copy(text)
-        return {"ok": True, "pasted": pasted}
+        if outcome is PasteOutcome.INTERRUPTED:
+            # This window was hidden when typing started, so its status line alone
+            # would leave the half-written field unexplained.
+            self._notify(t(Msg.TYPING_INTERRUPTED))
+        return {
+            "ok": True,
+            "pasted": outcome is PasteOutcome.PASTED,
+            "interrupted": outcome is PasteOutcome.INTERRUPTED,
+        }
 
     def copy_text(self, text: str) -> dict:
         if pyperclip is not None:
@@ -406,14 +628,24 @@ class Api:
 
         lang_label = load_translate_language()
         lang = OUTPUT_LANGUAGES.get(lang_label, lang_label)
+        human_written = load_human_written()
+        token = self._begin_job("translate")
 
         def worker() -> None:
             try:
-                result = translate_text(text, lang, config)
-                self._eval(f"window.onTranslateDone({_js(result)})")
+                result = translate_text(
+                    text, lang, config, human_written=human_written, cancel=token
+                )
+                if self._end_job(token):
+                    self._eval(f"window.onTranslateDone({_js(result)})")
+            except Cancelled:
+                logger.info("Translate terminated")
             except Exception as exc:
                 logger.error(f"Translation error: {exc}")
-                self._eval(f"window.onTranslateError({_js(str(exc))})")
+                if self._end_job(token):
+                    self._eval(f"window.onTranslateError({_js(_describe_llm_error(exc))})")
+            finally:
+                self._end_job(token)
 
         threading.Thread(target=worker, daemon=True).start()
         return {"ok": True}
