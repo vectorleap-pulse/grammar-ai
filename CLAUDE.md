@@ -152,9 +152,11 @@ table (all `Msg` members) once at load, and components render from that dict via
   of its final Ctrl+V. `plan_keystrokes()` is pure (text -> keystrokes with a delay each, typos
   and their backspaces included; replaying it always yields exactly the text), `type_text()`
   plays it through `SendInput` with `KEYEVENTF_UNICODE` (layout-independent, any script -
-  `pyautogui.write()` only knows US-layout keys). Line breaks go out as Shift+Enter, never a
-  bare Enter (which sends the message in most chat apps); pasting a lone line break was tried
-  first and misplaces it in rich-text (contenteditable) inputs. Only the polished text is typed;
+  `pyautogui.write()` only knows US-layout keys). The "typing speed" setting is a multiplier
+  on every pause (`TYPING_SPEEDS` in `app/config.py`), applied in `plan_keystrokes()`. Line
+  breaks go out as Shift+Enter, never a bare Enter (which sends the message in most chat
+  apps); pasting a lone line break was tried first and misplaces it in rich-text
+  (contenteditable) inputs. Only the polished text is typed;
   the text before/after the original selection is still pasted. Typing checks the foreground
   window before every keystroke and stops if it changed, which leaves the field half-written:
   `focus.py` then reports `PasteOutcome.INTERRUPTED` and leaves the full intended field content

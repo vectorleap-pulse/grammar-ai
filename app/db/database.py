@@ -213,6 +213,23 @@ def save_human_type(enabled: bool) -> None:
     logger.info(f"Human typing setting saved: {enabled}")
 
 
+def load_typing_speed() -> str:
+    from app.config import DEFAULT_TYPING_SPEED, TYPING_SPEEDS
+
+    with _connect() as conn:
+        row = conn.execute("SELECT value FROM settings WHERE key = 'typing_speed'").fetchone()
+    return row["value"] if row and row["value"] in TYPING_SPEEDS else DEFAULT_TYPING_SPEED
+
+
+def save_typing_speed(speed: str) -> None:
+    with _connect() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO settings (key, value) VALUES ('typing_speed', ?)",
+            (speed,),
+        )
+    logger.info(f"Typing speed saved: {speed}")
+
+
 def load_human_written() -> bool:
     with _connect() as conn:
         row = conn.execute("SELECT value FROM settings WHERE key = 'human_written'").fetchone()

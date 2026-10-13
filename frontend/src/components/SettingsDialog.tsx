@@ -34,6 +34,7 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
   const [autorun, setAutorun] = useState(boot.autorun);
   const [humanType, setHumanType] = useState(boot.humanType);
   const [humanWritten, setHumanWritten] = useState(boot.humanWritten);
+  const [typingSpeed, setTypingSpeed] = useState(boot.typingSpeed);
   const [context, setContext] = useState(boot.config.context || "");
   const [goals, setGoals] = useState<string[]>(boot.selectedGoals);
   const [status, setStatus] = useState<{ text: string; color: string }>({ text: "", color: "gray" });
@@ -51,6 +52,7 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
     setAutorun(boot.autorun);
     setHumanType(boot.humanType);
     setHumanWritten(boot.humanWritten);
+    setTypingSpeed(boot.typingSpeed);
     setContext(boot.config.context || "");
     setGoals(boot.selectedGoals);
     setStatus({ text: "", color: "gray" });
@@ -67,6 +69,7 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
     autorun,
     humanType,
     humanWritten,
+    typingSpeed,
     context,
     goals,
   });
@@ -151,6 +154,26 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
                 <Checkbox checked={humanType} onCheckedChange={(c) => setHumanType(c === true)} />
                 {boot.strings.HUMAN_TYPE}
               </label>
+              {humanType && (
+                <div className="flex items-center gap-2 pl-6 text-sm">
+                  <span className="whitespace-nowrap text-muted-foreground">{boot.strings.TYPING_SPEED}</span>
+                  <Select value={typingSpeed} onValueChange={(v) => v !== null && setTypingSpeed(v)}>
+                    <SelectTrigger size="sm" className="flex-1">
+                      {/* base-ui shows the raw value unless told how to render it (see PolishTab). */}
+                      <SelectValue>
+                        {(value: string | null) => boot.typingSpeeds.find((s) => s.value === value)?.label}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {boot.typingSpeeds.map((speed) => (
+                        <SelectItem key={speed.value} value={speed.value}>
+                          {speed.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
               <label className="flex items-center gap-1.5 text-sm" title={boot.strings.HUMAN_WRITTEN_TOOLTIP}>
                 <Checkbox checked={humanWritten} onCheckedChange={(c) => setHumanWritten(c === true)} />
                 {boot.strings.HUMAN_WRITTEN}

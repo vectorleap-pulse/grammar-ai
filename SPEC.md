@@ -54,7 +54,9 @@ Windows only. No browser extension, no Linux/macOS support at this time.
 - Autorun-on-login toggle.
 - **Type like a human** (off by default): "Use" types the polished text in character by
   character - randomized gaps, pauses after punctuation, occasional typos that get backspaced
-  and retyped - instead of pasting it in one go.
+  and retyped - instead of pasting it in one go. A **typing speed** setting (Normal, Fast, Super
+  fast; shown only while this is on) scales every pause: Normal averages about 110ms per
+  character, Fast half that, Super fast a fifth.
 - **Human-written output** (off by default): Polish and Translate results are written to read
   as typed by a person rather than cleaned up by a model - uneven rhythm, plain wording, none
   of the usual LLM constructions. A small slip (a typo, a missing comma) may be left in, but

@@ -65,6 +65,7 @@ export function BootstrapProvider({ children }: { children: ReactNode }) {
           autorun: payload.autorun,
           humanType: payload.humanType,
           humanWritten: payload.humanWritten,
+          typingSpeed: payload.typingSpeed,
           selectedGoals: payload.goals,
         };
       });

@@ -166,7 +166,7 @@ def _finish_restore(value: str, *, delayed: bool) -> None:
     restore()
 
 
-def _type_replacement(hwnd: int, prefix: str, polished: str, suffix: str) -> bool:
+def _type_replacement(hwnd: int, prefix: str, polished: str, suffix: str, speed: float) -> bool:
     """Human-typing counterpart of the select-all + paste: with the whole field
     selected, paste `prefix`, type `polished`, then paste `suffix`. Only the
     polished text is typed - retyping the untouched text around it would be slow
@@ -190,7 +190,7 @@ def _type_replacement(hwnd: int, prefix: str, polished: str, suffix: str) -> boo
         # the very first character would leave the old content in place of it.
         pyautogui.press("backspace")
 
-    if not type_text(_normalize_newlines(polished), still_focused=still_focused):
+    if not type_text(_normalize_newlines(polished), still_focused=still_focused, speed=speed):
         return False
 
     if suffix:
@@ -218,12 +218,14 @@ def restore_focus_and_paste(
     polished: str,
     *,
     human_type: bool = False,
+    typing_speed: float = 1.0,
     on_typing_start: Optional[Callable[[], None]] = None,
 ) -> PasteOutcome:
     """Replace `original` with `polished` in whatever window `hwnd` refers to.
 
     With `human_type`, the polished text is typed in character by character
-    instead of pasted; `on_typing_start` runs once the field's content has been
+    instead of pasted, with every pause scaled by `typing_speed` (a multiplier
+    from `TYPING_SPEEDS`); `on_typing_start` runs once the field's content has been
     verified, right before typing begins.
 
     Restores the user's clipboard contents afterward, except for
@@ -326,7 +328,9 @@ def restore_focus_and_paste(
             # which a typing run is long enough to trip) - leaves it incomplete.
             paste_sent = True
             try:
-                completed = _type_replacement(hwnd, current[:start], polished, current[end:])
+                completed = _type_replacement(
+                    hwnd, current[:start], polished, current[end:], typing_speed
+                )
             except Exception as e:
                 logger.warning(f"Human typing failed part-way: {type(e).__name__}: {e}")
                 completed = False

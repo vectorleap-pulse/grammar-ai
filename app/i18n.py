@@ -77,6 +77,10 @@ class Msg(StrEnum):
         "and the odd typo it corrects, instead of pasting it at once.\n"
         "Switching to another window while it types stops it."
     )
+    TYPING_SPEED = "Typing speed:"
+    TYPING_SPEED_NORMAL = "Normal"
+    TYPING_SPEED_FAST = "Fast"
+    TYPING_SPEED_SUPER_FAST = "Super fast"
     HUMAN_WRITTEN = "Human-written output"
     HUMAN_WRITTEN_TOOLTIP = (
         "Results read as typed by a person, not polished by AI:\n"
@@ -173,6 +177,10 @@ _TRANSLATIONS: dict[str, dict[Msg, str]] = {
         Msg.RUN_AT_STARTUP: "Ejecutar al iniciar Windows",
         Msg.HUMAN_TYPE: "Escribir como una persona al aplicar",
         Msg.HUMAN_TYPE_TOOLTIP: "Usar escribe el resultado letra a letra, con pausas irregulares\ny algún error que corrige, en vez de pegarlo de golpe.\nCambiar a otra ventana mientras escribe lo detiene.",
+        Msg.TYPING_SPEED: "Velocidad de escritura:",
+        Msg.TYPING_SPEED_NORMAL: "Normal",
+        Msg.TYPING_SPEED_FAST: "Rápida",
+        Msg.TYPING_SPEED_SUPER_FAST: "Muy rápida",
         Msg.HUMAN_WRITTEN: "Resultado con aspecto humano",
         Msg.HUMAN_WRITTEN_TOOLTIP: "Los resultados parecen escritos por una persona, no pulidos por IA:\nritmo irregular y palabras sencillas. De vez en cuando queda un pequeño descuido\n(una errata, una coma que falta); la mayoría de los resultados no tiene ninguno.",
         Msg.GOALS_TO_GENERATE: "Objetivos a generar",
@@ -256,6 +264,10 @@ _TRANSLATIONS: dict[str, dict[Msg, str]] = {
         Msg.RUN_AT_STARTUP: "Lancer au démarrage de Windows",
         Msg.HUMAN_TYPE: "Saisir comme un humain lors de l'application",
         Msg.HUMAN_TYPE_TOOLTIP: "Utiliser saisit le résultat lettre par lettre, avec des pauses irrégulières\net quelques fautes de frappe corrigées, au lieu de le coller d'un coup.\nPasser à une autre fenêtre pendant la saisie l'arrête.",
+        Msg.TYPING_SPEED: "Vitesse de saisie :",
+        Msg.TYPING_SPEED_NORMAL: "Normale",
+        Msg.TYPING_SPEED_FAST: "Rapide",
+        Msg.TYPING_SPEED_SUPER_FAST: "Très rapide",
         Msg.HUMAN_WRITTEN: "Résultat d'apparence humaine",
         Msg.HUMAN_WRITTEN_TOOLTIP: "Les résultats semblent écrits par une personne, pas peaufinés par une IA :\nrythme irrégulier et mots simples. De temps en temps, une petite imperfection subsiste\n(une coquille, une virgule manquante) ; la plupart des résultats n'en ont aucune.",
         Msg.GOALS_TO_GENERATE: "Objectifs à générer",
@@ -339,6 +351,10 @@ _TRANSLATIONS: dict[str, dict[Msg, str]] = {
         Msg.RUN_AT_STARTUP: "Beim Windows-Start ausführen",
         Msg.HUMAN_TYPE: "Beim Anwenden wie ein Mensch tippen",
         Msg.HUMAN_TYPE_TOOLTIP: "Verwenden tippt das Ergebnis Buchstabe für Buchstabe, mit ungleichmäßigen Pausen\nund gelegentlichen korrigierten Tippfehlern, statt es auf einmal einzufügen.\nEin Wechsel in ein anderes Fenster während des Tippens bricht es ab.",
+        Msg.TYPING_SPEED: "Tippgeschwindigkeit:",
+        Msg.TYPING_SPEED_NORMAL: "Normal",
+        Msg.TYPING_SPEED_FAST: "Schnell",
+        Msg.TYPING_SPEED_SUPER_FAST: "Sehr schnell",
         Msg.HUMAN_WRITTEN: "Menschlich wirkende Ausgabe",
         Msg.HUMAN_WRITTEN_TOOLTIP: "Ergebnisse lesen sich wie von einem Menschen getippt, nicht von KI geglättet:\nungleichmäßiger Rhythmus und einfache Wörter. Hin und wieder bleibt ein kleiner Flüchtigkeitsfehler\n(ein Tippfehler, ein fehlendes Komma) stehen; die meisten Ergebnisse haben keinen.",
         Msg.GOALS_TO_GENERATE: "Zu generierende Ziele",
@@ -422,6 +438,10 @@ _TRANSLATIONS: dict[str, dict[Msg, str]] = {
         Msg.RUN_AT_STARTUP: "Windows起動時に実行",
         Msg.HUMAN_TYPE: "適用時に人間のように入力する",
         Msg.HUMAN_TYPE_TOOLTIP: "「使用」で結果を一度に貼り付ける代わりに、不規則な間隔で\n1文字ずつ入力し、ときどき打ち間違えて修正します。\n入力中に別のウィンドウへ切り替えると停止します。",
+        Msg.TYPING_SPEED: "入力速度:",
+        Msg.TYPING_SPEED_NORMAL: "標準",
+        Msg.TYPING_SPEED_FAST: "速い",
+        Msg.TYPING_SPEED_SUPER_FAST: "とても速い",
         Msg.HUMAN_WRITTEN: "人間が書いたような出力",
         Msg.HUMAN_WRITTEN_TOOLTIP: "結果がAIの推敲ではなく人が打った文章に見えるようにします:\n不揃いなリズムと平易な言葉で書きます。ごくまれに小さなミス\n(誤字、読点の抜けなど)が残りますが、ほとんどの結果にはありません。",
         Msg.GOALS_TO_GENERATE: "生成する目標",
@@ -505,6 +525,10 @@ _TRANSLATIONS: dict[str, dict[Msg, str]] = {
         Msg.RUN_AT_STARTUP: "Windows 시작 시 실행",
         Msg.HUMAN_TYPE: "적용할 때 사람처럼 입력",
         Msg.HUMAN_TYPE_TOOLTIP: "'사용' 시 결과를 한 번에 붙여넣는 대신 불규칙한 간격으로\n한 글자씩 입력하며, 가끔 오타를 내고 고칩니다.\n입력 중 다른 창으로 전환하면 중단됩니다.",
+        Msg.TYPING_SPEED: "입력 속도:",
+        Msg.TYPING_SPEED_NORMAL: "보통",
+        Msg.TYPING_SPEED_FAST: "빠르게",
+        Msg.TYPING_SPEED_SUPER_FAST: "매우 빠르게",
         Msg.HUMAN_WRITTEN: "사람이 쓴 것 같은 출력",
         Msg.HUMAN_WRITTEN_TOOLTIP: "결과가 AI가 다듬은 글이 아니라 사람이 직접 친 글처럼 읽힙니다:\n고르지 않은 리듬과 쉬운 단어로 씁니다. 아주 가끔 작은 실수\n(오타, 빠진 쉼표)가 남지만 대부분의 결과에는 없습니다.",
         Msg.GOALS_TO_GENERATE: "생성할 목표",

@@ -133,13 +133,23 @@ def _wrong_key(ch: str, rng: random.Random) -> Optional[str]:
     return wrong.upper() if ch.isupper() else wrong
 
 
-def plan_keystrokes(text: str, rng: Optional[random.Random] = None) -> Iterator[Keystroke]:
+def plan_keystrokes(
+    text: str, rng: Optional[random.Random] = None, speed: float = 1.0
+) -> Iterator[Keystroke]:
     """Yield the keystrokes that type `text`, typos and corrections included.
+
+    `speed` scales every pause (see `TYPING_SPEEDS` in app/config.py): 0.5 types
+    twice as fast. The keystrokes themselves, typos included, don't depend on it.
 
     Replaying the sequence into an empty buffer always ends with exactly `text`:
     every wrong character is backspaced before the right one is typed.
     """
     rng = rng or random.Random()
+    for key in _plan(text, rng):
+        yield Keystroke(key.kind, key.char, key.delay * speed)
+
+
+def _plan(text: str, rng: random.Random) -> Iterator[Keystroke]:
     prev = ""
     for i, ch in enumerate(text):
         delay = _key_delay(rng) + _pause_after(prev, rng)
@@ -273,7 +283,7 @@ def stop_requested() -> bool:
     return _stop.is_set()
 
 
-def type_text(text: str, *, still_focused: Callable[[], bool]) -> bool:
+def type_text(text: str, *, still_focused: Callable[[], bool], speed: float = 1.0) -> bool:
     """Type `text` into the focused window. Returns False if typing stopped early.
 
     `still_focused` is checked before every keystroke - typing takes a while, and a
@@ -284,7 +294,7 @@ def type_text(text: str, *, still_focused: Callable[[], bool]) -> bool:
     """
     if not _IS_WIN:
         return False
-    for key in plan_keystrokes(text):
+    for key in plan_keystrokes(text, speed=speed):
         if _stop.wait(key.delay):
             logger.info("Human typing stopped on request")
             return False

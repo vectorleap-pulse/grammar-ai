@@ -20,6 +20,7 @@ from loguru import logger
 
 from app.config import (
     APP_NAME,
+    DEFAULT_TYPING_SPEED,
     GOALS,
     GOALS_PRESET_DEFAULT,
     GOALS_PRESET_MIN,
@@ -28,6 +29,7 @@ from app.config import (
     OUTPUT_LANGUAGES,
     TONES,
     TRANSLATE_HOTKEY,
+    TYPING_SPEEDS,
     UI_LANGUAGES,
     UPDATE_CHECK_INTERVAL_MS,
 )
@@ -48,6 +50,7 @@ from app.db.database import (
     load_selected_tone,
     load_theme,
     load_translate_language,
+    load_typing_speed,
     load_ui_language,
     save_autorun,
     save_config,
@@ -58,6 +61,7 @@ from app.db.database import (
     save_selected_tone,
     save_theme,
     save_translate_language,
+    save_typing_speed,
     save_ui_language,
 )
 from app.i18n import Msg, goal_description, goal_name, t, tone_name
@@ -68,6 +72,12 @@ try:
 except ImportError:  # pragma: no cover - Windows-only runtime dependency
     pyperclip = None  # type: ignore[assignment]
 
+
+_TYPING_SPEED_LABELS = {
+    "normal": Msg.TYPING_SPEED_NORMAL,
+    "fast": Msg.TYPING_SPEED_FAST,
+    "super_fast": Msg.TYPING_SPEED_SUPER_FAST,
+}
 
 # How long a hotkey capture waits for the page to finish loading before giving up.
 _PAGE_READY_TIMEOUT_SECONDS = 15.0
@@ -316,6 +326,10 @@ class Api:
             "autorun": load_autorun(),
             "humanType": load_human_type(),
             "humanWritten": load_human_written(),
+            "typingSpeed": load_typing_speed(),
+            "typingSpeeds": [
+                {"value": speed, "label": t(_TYPING_SPEED_LABELS[speed])} for speed in TYPING_SPEEDS
+            ],
             "theme": load_theme(),
             "polishHotkey": HOTKEY,
             "translateHotkey": TRANSLATE_HOTKEY,
@@ -357,6 +371,8 @@ class Api:
         configure_autorun(autorun)
         save_human_type(bool(payload.get("humanType")))
         save_human_written(bool(payload.get("humanWritten")))
+        typing_speed = payload.get("typingSpeed")
+        save_typing_speed(typing_speed if typing_speed in TYPING_SPEEDS else DEFAULT_TYPING_SPEED)
 
         prev_ui_lang = load_ui_language()
         ui_lang = UI_LANGUAGES.get(payload.get("uiLanguage", ""), "en")
@@ -532,6 +548,7 @@ class Api:
             original,
             text,
             human_type=load_human_type(),
+            typing_speed=TYPING_SPEEDS[load_typing_speed()],
             on_typing_start=self.hide_to_tray,
         )
         # Not for INTERRUPTED: focus.py already left the full intended field content

@@ -44,6 +44,8 @@ export interface Bootstrap {
   autorun: boolean;
   humanType: boolean;
   humanWritten: boolean;
+  typingSpeed: string;
+  typingSpeeds: ToneInfo[];
   theme: string | null;
   polishHotkey: string;
   translateHotkey: string;
@@ -59,6 +61,7 @@ export interface SettingsPayload {
   autorun: boolean;
   humanType: boolean;
   humanWritten: boolean;
+  typingSpeed: string;
   context: string;
   goals: string[];
 }
