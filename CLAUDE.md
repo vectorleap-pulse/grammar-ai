@@ -177,7 +177,12 @@ table (all `Msg` members) once at load, and components render from that dict via
   and Clear both terminate that tab's run through `Api.cancel_job(kind)`. Because the SDK's
   retries are off for these calls, `_retry_delay()` honors a 429's `Retry-After` itself (up to
   60s, cancellable) - free provider tiers meter tokens per minute, and the plain 1s/2s backoff
-  gives up well inside a typical wait. The "human-written output" setting appends
+  gives up well inside a typical wait. Other 4xx responses (wrong key, unknown model) are not
+  retried at all (`_is_retryable()`), and `Api` turns failures into a readable, localized
+  message for the error dialog (`_describe_llm_error()`) instead of the SDK's debug string.
+  A run's final push is gated on `Api._end_job()` returning True, decided under the same lock
+  `_begin_job()` swaps jobs under, so a run is either finished or terminated, never both. The
+  "human-written output" setting appends
   `_human_written_rules()` to the system prompt of both (kept short: it rides on every
   request) and runs results through `_strip_machine_tells()`, which removes the punctuation
   tells models emit despite the instruction (curly quotes, dashes, semicolons).

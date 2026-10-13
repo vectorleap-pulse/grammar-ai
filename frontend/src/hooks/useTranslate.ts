@@ -31,7 +31,24 @@ export function useTranslate(onError: (message: string) => void) {
       setOutput("");
       setStatus(boot.strings.TRANSLATING, "blue");
       setBusy(true);
-      void api().translate(text);
+      // Same as usePolish: a run the backend refuses, or a call that fails outright, never
+      // reports back through the pushes below, so undo the busy state here.
+      const failed = (message: string) => {
+        setStatus("", "gray");
+        setBusy(false);
+        void alert(message);
+      };
+      api()
+        .translate(text)
+        .then((res) => {
+          if (res.ok) return;
+          failed(
+            res.error === "no_api_key"
+              ? boot.strings.NO_API_KEY + "\n\n" + boot.strings.CONFIGURE_API_KEY
+              : boot.strings.EMPTY + "\n\n" + boot.strings.ENTER_TEXT_TO_TRANSLATE
+          );
+        })
+        .catch((e: unknown) => failed(String(e)));
     },
     [boot, alert, setStatus]
   );

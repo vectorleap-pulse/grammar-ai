@@ -278,6 +278,18 @@ def _open_client(config: AppConfig, cancel: Optional[CancelToken]) -> OpenAI:
     return client
 
 
+def _is_retryable(error: Exception) -> bool:
+    """False for responses that will fail the same way again - a wrong API key, an
+    unknown model, a malformed request - so the user sees the error at once instead
+    of after the full backoff. Rate limits, timeouts and conflicts are worth another
+    try, as is anything without an HTTP status (connection trouble).
+    """
+    status = getattr(error, "status_code", None)
+    if not isinstance(status, int):
+        return True
+    return not 400 <= status < 500 or status in (408, 409, 429)
+
+
 def _retry_delay(error: Exception, attempt: int) -> float:
     """Seconds to wait before the next attempt: exponential backoff, or longer when
     the provider says so. Rate-limited responses (routine on free tiers, which meter
@@ -312,8 +324,8 @@ def _create_chat_completion(client: OpenAI, cancel: Optional[CancelToken] = None
             if cancel.cancelled:
                 raise Cancelled() from e
             last_exception = e
-            if attempt == _MAX_INFERENCE_ATTEMPTS:
-                logger.error(f"LLM request failed after {attempt} attempts: {e}")
+            if attempt == _MAX_INFERENCE_ATTEMPTS or not _is_retryable(e):
+                logger.error(f"LLM request failed after {attempt} attempt(s): {e}")
                 raise
             delay = _retry_delay(e, attempt)
             logger.warning(

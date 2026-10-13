@@ -47,6 +47,17 @@ class Msg(StrEnum):
     CONFIGURE_API_KEY = "Configure your API key in Settings first."
     LLM_ERROR = "LLM Error"
     LLM_ERROR_BODY = "An error occurred while calling the LLM:"
+    ERR_AUTH = "The provider rejected the API key. Check the key in Settings."
+    ERR_NOT_FOUND = (
+        "The model or endpoint was not found. Check the model name and base URL in Settings."
+    )
+    ERR_RATE_LIMIT = "The provider's rate limit was reached. Wait a moment and try again."
+    ERR_CONNECTION = (
+        "Could not reach the provider. Check the base URL and your internet connection."
+    )
+    ERR_BAD_RESPONSE = (
+        "The model returned a response that could not be read. Try again, or use a different model."
+    )
     OPEN_LOG = "Open Log"
     CLOSE = "Close"
     COULD_NOT_OPEN_LOG = "Could not open log file:\n{error}"
@@ -145,6 +156,11 @@ _TRANSLATIONS: dict[str, dict[Msg, str]] = {
         Msg.USE: "Usar",
         Msg.COPY: "Copiar",
         Msg.COPIED_EXCL: "¡Copiado!",
+        Msg.ERR_AUTH: "El proveedor rechazó la clave de API. Revisa la clave en Configuración.",
+        Msg.ERR_NOT_FOUND: "No se encontró el modelo o el punto de conexión. Revisa el nombre del modelo y la URL base en Configuración.",
+        Msg.ERR_RATE_LIMIT: "Se alcanzó el límite de uso del proveedor. Espera un momento y vuelve a intentarlo.",
+        Msg.ERR_CONNECTION: "No se pudo conectar con el proveedor. Revisa la URL base y tu conexión a internet.",
+        Msg.ERR_BAD_RESPONSE: "El modelo devolvió una respuesta que no se pudo leer. Inténtalo de nuevo o usa otro modelo.",
         Msg.POLISHING: "Puliendo…",
         Msg.POLISHING_PROGRESS: "Puliendo… ({received}/{total})",
         Msg.POLISHED_READY: "Versiones pulidas listas",
@@ -232,6 +248,11 @@ _TRANSLATIONS: dict[str, dict[Msg, str]] = {
         Msg.USE: "Utiliser",
         Msg.COPY: "Copier",
         Msg.COPIED_EXCL: "Copié !",
+        Msg.ERR_AUTH: "Le fournisseur a refusé la clé API. Vérifiez la clé dans les Paramètres.",
+        Msg.ERR_NOT_FOUND: "Modèle ou point d'accès introuvable. Vérifiez le nom du modèle et l'URL de base dans les Paramètres.",
+        Msg.ERR_RATE_LIMIT: "La limite d'utilisation du fournisseur est atteinte. Patientez un instant puis réessayez.",
+        Msg.ERR_CONNECTION: "Impossible de joindre le fournisseur. Vérifiez l'URL de base et votre connexion internet.",
+        Msg.ERR_BAD_RESPONSE: "Le modèle a renvoyé une réponse illisible. Réessayez ou utilisez un autre modèle.",
         Msg.POLISHING: "Peaufinage…",
         Msg.POLISHING_PROGRESS: "Peaufinage… ({received}/{total})",
         Msg.POLISHED_READY: "Versions peaufinées prêtes",
@@ -319,6 +340,11 @@ _TRANSLATIONS: dict[str, dict[Msg, str]] = {
         Msg.USE: "Verwenden",
         Msg.COPY: "Kopieren",
         Msg.COPIED_EXCL: "Kopiert!",
+        Msg.ERR_AUTH: "Der Anbieter hat den API-Schlüssel abgelehnt. Prüfe den Schlüssel in den Einstellungen.",
+        Msg.ERR_NOT_FOUND: "Modell oder Endpunkt wurde nicht gefunden. Prüfe Modellname und Basis-URL in den Einstellungen.",
+        Msg.ERR_RATE_LIMIT: "Das Nutzungslimit des Anbieters ist erreicht. Warte einen Moment und versuche es erneut.",
+        Msg.ERR_CONNECTION: "Der Anbieter ist nicht erreichbar. Prüfe die Basis-URL und deine Internetverbindung.",
+        Msg.ERR_BAD_RESPONSE: "Das Modell hat eine nicht lesbare Antwort geliefert. Versuche es erneut oder nutze ein anderes Modell.",
         Msg.POLISHING: "Verfeinern…",
         Msg.POLISHING_PROGRESS: "Verfeinern… ({received}/{total})",
         Msg.POLISHED_READY: "Verfeinerte Versionen bereit",
@@ -406,6 +432,11 @@ _TRANSLATIONS: dict[str, dict[Msg, str]] = {
         Msg.USE: "使用",
         Msg.COPY: "コピー",
         Msg.COPIED_EXCL: "コピーしました!",
+        Msg.ERR_AUTH: "プロバイダーがAPIキーを拒否しました。設定でキーを確認してください。",
+        Msg.ERR_NOT_FOUND: "モデルまたはエンドポイントが見つかりません。設定でモデル名とベースURLを確認してください。",
+        Msg.ERR_RATE_LIMIT: "プロバイダーのレート制限に達しました。しばらく待ってからもう一度お試しください。",
+        Msg.ERR_CONNECTION: "プロバイダーに接続できません。ベースURLとインターネット接続を確認してください。",
+        Msg.ERR_BAD_RESPONSE: "モデルの応答を読み取れませんでした。もう一度試すか、別のモデルを使用してください。",
         Msg.POLISHING: "推敲中…",
         Msg.POLISHING_PROGRESS: "推敲中… ({received}/{total})",
         Msg.POLISHED_READY: "推敲されたバージョンが準備できました",
@@ -493,6 +524,11 @@ _TRANSLATIONS: dict[str, dict[Msg, str]] = {
         Msg.USE: "사용",
         Msg.COPY: "복사",
         Msg.COPIED_EXCL: "복사됨!",
+        Msg.ERR_AUTH: "제공업체가 API 키를 거부했습니다. 설정에서 키를 확인하세요.",
+        Msg.ERR_NOT_FOUND: "모델 또는 엔드포인트를 찾을 수 없습니다. 설정에서 모델 이름과 기본 URL을 확인하세요.",
+        Msg.ERR_RATE_LIMIT: "제공업체의 사용 한도에 도달했습니다. 잠시 후 다시 시도하세요.",
+        Msg.ERR_CONNECTION: "제공업체에 연결할 수 없습니다. 기본 URL과 인터넷 연결을 확인하세요.",
+        Msg.ERR_BAD_RESPONSE: "모델의 응답을 읽을 수 없습니다. 다시 시도하거나 다른 모델을 사용하세요.",
         Msg.POLISHING: "다듬는 중…",
         Msg.POLISHING_PROGRESS: "다듬는 중… ({received}/{total})",
         Msg.POLISHED_READY: "다듬어진 버전 준비 완료",

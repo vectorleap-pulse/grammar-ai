@@ -17,6 +17,7 @@ from typing import Any, Optional
 
 import webview
 from loguru import logger
+from openai import APIConnectionError
 
 from app.config import (
     APP_NAME,
@@ -81,6 +82,39 @@ _TYPING_SPEED_LABELS = {
 
 # How long a hotkey capture waits for the page to finish loading before giving up.
 _PAGE_READY_TIMEOUT_SECONDS = 15.0
+
+
+def _describe_llm_error(exc: Exception) -> str:
+    """Error text for the page: what went wrong and what to do about it, in the UI
+    language, followed by the provider's own message when there is one.
+
+    `str(exc)` alone is the SDK's debugging form (`Error code: 401 - {'error': ...}`)
+    or, for a reply that isn't the JSON Polish asked for, a parser position.
+    """
+    status = getattr(exc, "status_code", None)
+    if isinstance(exc, json.JSONDecodeError):
+        return t(Msg.ERR_BAD_RESPONSE)
+    if status in (401, 403):
+        summary = t(Msg.ERR_AUTH)
+    elif status == 404:
+        summary = t(Msg.ERR_NOT_FOUND)
+    elif status == 429:
+        summary = t(Msg.ERR_RATE_LIMIT)
+    elif isinstance(exc, APIConnectionError):
+        summary = t(Msg.ERR_CONNECTION)
+    else:
+        summary = ""
+
+    body = getattr(exc, "body", None)
+    detail = ""
+    if isinstance(body, dict):
+        error = body.get("error")
+        detail = (
+            (error.get("message") if isinstance(error, dict) else None) or body.get("message") or ""
+        )
+    if not isinstance(detail, str) or not detail:
+        detail = "" if isinstance(exc, APIConnectionError) and summary else str(exc)
+    return "\n\n".join(part for part in (summary, detail) if part)
 
 
 def _js(value: Any) -> str:
@@ -204,10 +238,21 @@ class Api:
         logger.info(f"Terminated running {kind} on request")
         return {"ok": True}
 
-    def _end_job(self, token: CancelToken) -> None:
+    def _end_job(self, token: CancelToken) -> bool:
+        """Retire a finished run. True if it was still the current one - only then
+        may its outcome be pushed to the page.
+
+        Deciding this under the same lock `_begin_job()` swaps jobs under is what
+        keeps the two consistent: a run either retires here first (so a newer run
+        finds nothing to terminate and sends no cancel notice) or is replaced first
+        (so it returns False and pushes nothing). Checking `token.cancelled` and
+        pushing as two separate steps would let a cancel land in between.
+        """
         with self._job_lock:
             if self._job is not None and self._job[1] is token:
                 self._job = None
+                return True
+        return False
 
     # ------------------------------------------------------------------ hotkeys
 
@@ -519,14 +564,16 @@ class Api:
                     human_written=human_written,
                     cancel=token,
                 )
-                if not token.cancelled:
+                if self._end_job(token):
                     self._eval(f"window.onPolishDone({_js(text)})")
             except Cancelled:
                 logger.info("Polish terminated")
             except Exception as exc:
                 logger.error(f"LLM error: {exc}")
-                if not token.cancelled:
-                    self._eval(f"window.onPolishError({_js(text)}, {_js(str(exc))})")
+                if self._end_job(token):
+                    self._eval(
+                        f"window.onPolishError({_js(text)}, {_js(_describe_llm_error(exc))})"
+                    )
             finally:
                 self._end_job(token)
 
@@ -589,14 +636,14 @@ class Api:
                 result = translate_text(
                     text, lang, config, human_written=human_written, cancel=token
                 )
-                if not token.cancelled:
+                if self._end_job(token):
                     self._eval(f"window.onTranslateDone({_js(result)})")
             except Cancelled:
                 logger.info("Translate terminated")
             except Exception as exc:
                 logger.error(f"Translation error: {exc}")
-                if not token.cancelled:
-                    self._eval(f"window.onTranslateError({_js(str(exc))})")
+                if self._end_job(token):
+                    self._eval(f"window.onTranslateError({_js(_describe_llm_error(exc))})")
             finally:
                 self._end_job(token)
 

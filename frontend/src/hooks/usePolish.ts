@@ -46,7 +46,27 @@ export function usePolish(onError: (message: string) => void) {
       receivedRef.current = 0;
       setStatus(boot.strings.POLISHING, "blue");
       setBusy(true);
-      void api().polish(text, tone);
+      // The run reports back through the window.onPolish* pushes below - but only once it
+      // has actually started. If the backend refuses it, or the call itself fails, nothing
+      // would ever arrive, so the busy state has to be undone here.
+      const failed = (message: string) => {
+        if (lastOriginalRef.current !== text) return;
+        lastOriginalRef.current = "";
+        setStatus("", "gray");
+        setBusy(false);
+        void alert(message);
+      };
+      api()
+        .polish(text, tone)
+        .then((res) => {
+          if (res.ok) return;
+          failed(
+            res.error === "no_api_key"
+              ? boot.strings.NO_API_KEY + "\n\n" + boot.strings.CONFIGURE_API_KEY
+              : boot.strings.EMPTY + "\n\n" + boot.strings.ENTER_OR_PASTE
+          );
+        })
+        .catch((e: unknown) => failed(String(e)));
     },
     [boot, tone, alert, setStatus]
   );
