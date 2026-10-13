@@ -92,7 +92,9 @@ _QWERTY_NEIGHBORS: dict[str, str] = {
     "m": "njk",
 }
 
-# Set to make a running type_text() stop before its next keystroke.
+# Set to make type_text() stop before its next keystroke. Armed (cleared) by the
+# caller at the start of its whole paste-back, not by type_text() itself, so a stop
+# that arrives in the gap before typing begins is still seen.
 _stop = threading.Event()
 
 BACKSPACE = "backspace"
@@ -257,8 +259,18 @@ def _send_newline() -> bool:
 
 
 def stop_typing() -> None:
-    """Make a running `type_text()` stop before its next keystroke. No-op otherwise."""
+    """Make `type_text()` stop before its next keystroke."""
     _stop.set()
+
+
+def arm_typing() -> None:
+    """Forget any earlier stop request. Call once, before the steps leading up to
+    `type_text()`."""
+    _stop.clear()
+
+
+def stop_requested() -> bool:
+    return _stop.is_set()
 
 
 def type_text(text: str, *, still_focused: Callable[[], bool]) -> bool:
@@ -272,7 +284,6 @@ def type_text(text: str, *, still_focused: Callable[[], bool]) -> bool:
     """
     if not _IS_WIN:
         return False
-    _stop.clear()
     for key in plan_keystrokes(text):
         if _stop.wait(key.delay):
             logger.info("Human typing stopped on request")

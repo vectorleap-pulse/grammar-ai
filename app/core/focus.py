@@ -30,7 +30,7 @@ from app.core.clipboard import (
     poll_clipboard,
     wait_for_keys_released,
 )
-from app.core.humantype import type_text
+from app.core.humantype import arm_typing, stop_requested, type_text
 
 # Given to the target app to read the clipboard after a simulated Ctrl+V that is
 # followed by more input (human typing pastes the text before the selection, then
@@ -248,6 +248,7 @@ def restore_focus_and_paste(
         logger.warning("Another paste-back is still in progress - aborting")
         return PasteOutcome.FAILED
 
+    arm_typing()
     bring_to_foreground(hwnd)
     time.sleep(0.05)
     if ctypes.windll.user32.GetForegroundWindow() != hwnd:  # type: ignore[attr-defined]
@@ -311,6 +312,11 @@ def restore_focus_and_paste(
             return PasteOutcome.FAILED
 
         if human_type:
+            if stop_requested():
+                # A hotkey fired while the field was being read: its capture is
+                # about to work this same window, so don't start rewriting it.
+                logger.info("Stop requested before human typing began - aborting")
+                return PasteOutcome.FAILED
             if on_typing_start is not None:
                 on_typing_start()
             pyautogui.hotkey("ctrl", "a")
