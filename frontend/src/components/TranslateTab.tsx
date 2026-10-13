@@ -7,6 +7,7 @@ import { api } from "@/lib/pywebview";
 import { useBootstrap } from "@/hooks/useBootstrap";
 import { useAlertConfirm } from "@/hooks/useAlertConfirm";
 import { useTranslate } from "@/hooks/useTranslate";
+import { statusColorClass } from "@/lib/status";
 import { cn } from "@/lib/utils";
 
 export interface TranslateTabHandle {
@@ -85,7 +86,7 @@ export const TranslateTab = forwardRef<TranslateTabHandle, TranslateTabProps>(fu
 
       <div>
         <div className="mb-1 flex items-center gap-1.5 text-sm font-semibold text-muted-foreground">
-          <span>
+          <span className="shrink-0">
             {boot.strings.TRANSLATED_TEXT}: {boot.translateLanguage}
           </span>
           {translate.busy ? (
@@ -93,6 +94,16 @@ export const TranslateTab = forwardRef<TranslateTabHandle, TranslateTabProps>(fu
               <Loader2Icon className="size-3.5 animate-spin" />
             </span>
           ) : null}
+          <span
+            role="status"
+            title={translate.status.text}
+            className={cn(
+              "min-w-0 flex-1 truncate text-right font-normal",
+              statusColorClass(translate.status.color)
+            )}
+          >
+            {translate.status.text}
+          </span>
         </div>
         <Textarea rows={6} readOnly value={translate.output} />
       </div>

@@ -27,7 +27,8 @@ Windows only. No browser extension, no Linux/macOS support at this time.
   focus) trigger "Use" on the 1st through 10th result card, as a keyboard alternative to clicking.
 - Every Polish result is saved to History (original text, polished text, tone, goal, timestamp).
 - Starting a new Polish or Translate terminates whichever run is still in flight (of either
-  kind): its request is closed and its result is never shown.
+  kind): its request is closed and its result is never shown. "Clear" does the same for its
+  own tab's run.
 
 ### Translate
 
@@ -95,9 +96,11 @@ With **Type like a human** on, the final select-all + paste becomes select-all, 
 before the original selection (if any), type the polished text one character at a time via
 `SendInput` Unicode events, then paste the text after it. Line breaks inside the polished text
 are pasted rather than typed, since a typed Enter sends the message in most chat apps. Typing
-stops if the target window loses focus, if Ctrl/Alt/Win stays held, or if Windows rejects the
-input; the field is then half-written, so the full intended content is left on the clipboard
-(instead of the user's previous clipboard contents) for a manual select-all + paste.
+stops if the target window loses focus, if Ctrl/Alt/Win stays held, if Windows rejects the
+input, or when either global hotkey fires (its capture would otherwise select text the next typed
+character replaces); the field is then half-written, so the full intended content is left on the
+clipboard (instead of the user's previous clipboard contents) for a manual select-all + paste,
+and a tray notification says so, since the app window is hidden while typing.
 
 **Translate** has no paste-back - its output is Copy-button-only.
 

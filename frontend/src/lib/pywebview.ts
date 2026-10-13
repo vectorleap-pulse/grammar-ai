@@ -117,6 +117,7 @@ export interface PywebviewApi {
   ): Promise<UsePolishedResult>;
   copy_text(text: string): Promise<{ ok: boolean }>;
   translate(text: string): Promise<{ ok: boolean; error?: string }>;
+  cancel_job(kind: "polish" | "translate"): Promise<{ ok: boolean }>;
   get_history(page: number, pageSize: number): Promise<GetHistoryResult>;
   clear_history_action(): Promise<{ ok: boolean }>;
   open_url(url: string): Promise<void>;

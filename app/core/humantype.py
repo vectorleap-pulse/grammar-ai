@@ -21,7 +21,7 @@ import ctypes
 import ctypes.wintypes
 import random
 import sys
-import time
+import threading
 from dataclasses import dataclass
 from typing import Callable, Iterator, Optional
 
@@ -88,6 +88,9 @@ _QWERTY_NEIGHBORS: dict[str, str] = {
     "n": "bhjm",
     "m": "njk",
 }
+
+# Set to make a running type_text() stop before its next keystroke.
+_stop = threading.Event()
 
 BACKSPACE = "backspace"
 CHAR = "char"
@@ -238,6 +241,11 @@ def _send_backspace() -> bool:
     return _send([_key_event(VK_BACK, 0, 0), _key_event(VK_BACK, 0, KEYEVENTF_KEYUP)])
 
 
+def stop_typing() -> None:
+    """Make a running `type_text()` stop before its next keystroke. No-op otherwise."""
+    _stop.set()
+
+
 def type_text(
     text: str,
     *,
@@ -250,16 +258,22 @@ def type_text(
     keystroke sent after the user switched windows would land in the wrong one.
     Typing also holds off while Ctrl, Alt or Win is physically down, so a shortcut
     the user presses mid-way can't combine with a typed character, and stops if the
-    key isn't released in time.
+    key isn't released in time, or on `stop_typing()`.
     """
     if not _IS_WIN:
         return False
+    _stop.clear()
     for key in plan_keystrokes(text):
-        time.sleep(key.delay)
+        if _stop.wait(key.delay):
+            logger.info("Human typing stopped on request")
+            return False
         if not wait_for_keys_released(
             [VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN], timeout=_MODIFIER_RELEASE_TIMEOUT_SECONDS
         ):
             logger.warning("Modifier key held during human typing - stopping")
+            return False
+        if _stop.is_set():
+            logger.info("Human typing stopped on request")
             return False
         if not still_focused():
             logger.warning("Target window lost focus during human typing - stopping")

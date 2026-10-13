@@ -7,6 +7,7 @@ import { ResultCard, type ResultCardHandle } from "@/components/ResultCard";
 import { useBootstrap } from "@/hooks/useBootstrap";
 import { useAlertConfirm } from "@/hooks/useAlertConfirm";
 import { usePolish } from "@/hooks/usePolish";
+import { statusColorClass } from "@/lib/status";
 import { cn } from "@/lib/utils";
 
 export interface PolishTabHandle {
@@ -126,7 +127,7 @@ export const PolishTab = forwardRef<PolishTabHandle, PolishTabProps>(function Po
       </div>
 
       <div className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-muted-foreground">
-        <span>
+        <span className="shrink-0">
           {boot.strings.POLISHED_VERSIONS}: {outputLanguageLabel()}
         </span>
         {polish.busy ? (
@@ -134,6 +135,16 @@ export const PolishTab = forwardRef<PolishTabHandle, PolishTabProps>(function Po
             <Loader2Icon className="size-3.5 animate-spin" />
           </span>
         ) : null}
+        <span
+          role="status"
+          title={polish.status.text}
+          className={cn(
+            "min-w-0 flex-1 truncate text-right font-normal",
+            statusColorClass(polish.status.color)
+          )}
+        >
+          {polish.status.text}
+        </span>
       </div>
 
       <div className="flex flex-col gap-1.5">

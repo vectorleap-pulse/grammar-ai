@@ -157,7 +157,11 @@ table (all `Msg` members) once at load, and components render from that dict via
   the text before/after the original selection is still pasted. Typing checks the foreground
   window before every keystroke and stops if it changed, which leaves the field half-written:
   `focus.py` then reports `PasteOutcome.INTERRUPTED` and leaves the full intended field content
-  on the clipboard rather than restoring the user's own.
+  on the clipboard rather than restoring the user's own, and `Api` raises a tray notification
+  (the window is hidden for the duration of typing). A global hotkey stops a running typing
+  pass first (`stop_typing()`, from `hotkey.py`'s message loop) and its capture then waits for
+  the paste-back to let go of the clipboard (`focus.wait_for_paste_idle()`): otherwise the
+  capture's select-all would be overwritten by the next typed character.
 - `llm.py` — the only non-Windows-specific module here: an OpenAI-compatible client (BYO base
   URL/key/model — Groq, OpenAI, etc., configured in Settings) used for both Polish and Translate.
   Polish/Translate calls are cancellable via a `CancelToken`: the sync SDK has no per-request
@@ -166,7 +170,8 @@ table (all `Msg` members) once at load, and components render from that dict via
   worker thread. `Api._begin_job()` uses this to keep at most one run in flight across both
   kinds - a new run terminates the previous one, which then never pushes a result; a
   terminated run of the *other* kind is reported to the page via `window.onJobCancelled(kind)`
-  so that tab leaves its busy state. The "human-written output" setting appends
+  so that tab leaves its busy state. Each tab's Clear button terminates its own run through
+  `Api.cancel_job(kind)`. The "human-written output" setting appends
   `_human_written_rules()` to the system prompt of both.
 
 **Important**: both hotkeys' capture (`app/core/hotkey.py`) and Polish's paste-back (`app/core/focus.py`)

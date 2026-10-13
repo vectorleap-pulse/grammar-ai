@@ -32,6 +32,8 @@ from app.core.clipboard import (
     poll_clipboard,
     wait_for_keys_released,
 )
+from app.core.focus import wait_for_paste_idle
+from app.core.humantype import stop_typing
 
 _IS_WIN = sys.platform == "win32"
 
@@ -121,6 +123,10 @@ class HotkeyManager:
         try:
             while ctypes.windll.user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:  # type: ignore[attr-defined]
                 if msg.message == WM_HOTKEY and msg.wParam == self._hotkey_id:
+                    # A human-typing paste-back may still be running in this very
+                    # window - stop it now, before the capture below selects and
+                    # copies, or its next keystroke would replace that selection.
+                    stop_typing()
                     self.last_hwnd = ctypes.windll.user32.GetForegroundWindow()  # type: ignore[attr-defined]
                     threading.Thread(target=self._capture, daemon=True).start()
         finally:
@@ -151,6 +157,7 @@ class HotkeyManager:
             )
             return
 
+        wait_for_paste_idle()
         original_clipboard = pyperclip.paste()
         try:
             pyperclip.copy("")

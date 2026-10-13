@@ -33,7 +33,8 @@ Rewrite text into one or more **tones**, each generated for several writing **go
 
 Every polished result is saved to **History** for later reference.
 
-Starting a new Polish or Translate while one is still running terminates the running one.
+Starting a new Polish or Translate while one is still running terminates the running one, and so
+does **Clear**.
 
 <div align="center">
 
@@ -145,8 +146,9 @@ Both are off by default and live in Settings:
 
 - **Type like a human when applying**: **Use** types the result into your app letter by letter,
   with uneven pauses and the occasional typo it backspaces and fixes, instead of pasting it at
-  once. Switching to another window while it types stops it, and the full text is left on your
-  clipboard so you can paste it yourself. Because it really types, apps that react to typing
+  once. Switching to another window (or pressing a Grammar AI hotkey) while it types stops it; a
+  tray notification tells you, and the full text is left on your clipboard so you can paste it
+  yourself. Because it really types, apps that react to typing
   (auto-closing brackets, emoji or markdown shortcuts, autocorrect) will react to it too.
 - **Human-written output**: Polish and Translate results read as typed by a person rather than
   polished by AI - uneven rhythm and plain words. Once in a while a small slip (a typo, a missing

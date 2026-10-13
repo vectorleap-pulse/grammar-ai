@@ -40,14 +40,17 @@ export const ResultCard = forwardRef<ResultCardHandle, ResultCardProps>(function
     try {
       const res = await api().use_polished(original, result.tone, result.goal, text);
       if (res.interrupted) {
+        // No hide here: the window was already hidden when typing started, and if it is
+        // showing again now, that is because the user came back to it (which is also what
+        // interrupts typing - e.g. a hotkey capture for the next run).
         onStatus(boot.strings.TYPING_INTERRUPTED, "red");
-      } else {
-        const label = fmt(res.pasted ? boot.strings.PASTED : boot.strings.COPIED, {
-          tone: toneMeta?.label || result.tone,
-          goal: goalMeta?.label || result.goal,
-        });
-        onStatus(label, res.pasted ? "green" : "gray");
+        return;
       }
+      const label = fmt(res.pasted ? boot.strings.PASTED : boot.strings.COPIED, {
+        tone: toneMeta?.label || result.tone,
+        goal: goalMeta?.label || result.goal,
+      });
+      onStatus(label, res.pasted ? "green" : "gray");
       setTimeout(() => api().hide_to_tray(), 400);
     } finally {
       usingRef.current = false;

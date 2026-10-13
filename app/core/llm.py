@@ -78,9 +78,25 @@ _HUMAN_WRITTEN_AVOID_EN = (
 )
 
 
-def _human_written_rules(language: str) -> str:
+def _human_written_rules(language: str, translation: bool = False) -> str:
+    """Human-written section for Polish's system prompt, or Translate's with
+    `translation` - which has one output and no tone/goal to refer to, and must
+    stay faithful to the source rather than keep the writer's wording."""
     lang = (language or "English").strip() or "English"
     english = _is_english(lang)
+    wording = (
+        "- Phrase it the way a native speaker would say it off the cuff, not as a careful, "
+        "literal rendering. The meaning stays exactly the source's."
+        if translation
+        else "- Keep the writer's own wording and quirks wherever they already work. Change "
+        "as little as the tone and goal need; do not rewrite every phrase."
+    )
+    frequency = (
+        "- Follow the source's register: if it is formal or professional, almost never."
+        if translation
+        else "- Formal, professional, assertive and diplomatic tones: almost never.\n"
+        "- Do not repeat the same slip across goal versions; most versions should be clean."
+    )
     slips = (
         "a typo (two letters swapped, a letter missing or doubled), a missing comma or "
         'apostrophe ("dont", "its" for "it\'s"), a lowercase sentence start or a lowercase '
@@ -99,7 +115,7 @@ The result must read as something a real person typed themselves in one pass, no
 How people actually write:
 - Uneven rhythm. Mix short sentences with longer ones, and let a fragment stand. Never make sentences similar in length or shape.
 - Plain everyday words and contractions. Starting a sentence with "And", "But" or "So" is fine.
-- Keep the writer's own wording and quirks wherever they already work. Change as little as the tone and goal need; do not rewrite every phrase.
+{wording}
 - Loose structure: no neat parallel constructions, no lists of exactly three, no "not just X but Y", no closing line that sums things up.
 
 Never use these machine-writing tells:
@@ -108,9 +124,8 @@ Never use these machine-writing tells:
 
 A small slip may survive now and then, the way it does when a real person types:
 - This is optional and rare. Most results should have none at all; the human feel comes from the rhythm and wording above, not from mistakes. When one does appear it is a single slip in a longer text, never more than one per 60 words, and never in a text of 12 words or fewer.
-- Formal, professional, assertive and diplomatic tones: almost never.
+{frequency}
 - Allowed kinds: {slips}.
-- Do not repeat the same slip across goal versions; most versions should be clean.
 - Never touch names, numbers, dates, URLs, email addresses, code, or quoted content, and never let a slip change or blur the meaning.
 - Do not mark, explain, or apologize for it.
 """
@@ -412,11 +427,7 @@ def translate_text(
         f"Output only the translated text — no explanations, labels, or extra content."
     )
     if human_written:
-        system += _human_written_rules(target_language) + (
-            "\nFor this translation there is one version only, and the tone is whatever the "
-            "source text's tone is. Translate the meaning faithfully; the rules above only "
-            "shape how the translated wording reads."
-        )
+        system += _human_written_rules(target_language, translation=True)
     client = _open_client(config, cancel)
     try:
         response = _create_chat_completion(

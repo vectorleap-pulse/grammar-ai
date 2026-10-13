@@ -206,6 +206,18 @@ def _type_replacement(hwnd: int, prefix: str, polished: str, suffix: str, newlin
     return True
 
 
+def wait_for_paste_idle(timeout: float = 2.5) -> None:
+    """Block until no paste-back is in flight - its deferred clipboard restore
+    included - or `timeout` elapses.
+
+    For hotkey capture, which works the same physical clipboard: started while a
+    paste-back still holds it, the capture would read that call's text as the
+    captured selection, or have its own restore overwritten by the other's.
+    """
+    if _paste_lock.acquire(timeout=timeout):
+        _paste_lock.release()
+
+
 def restore_focus_and_paste(
     hwnd: int,
     original: str,
@@ -296,9 +308,6 @@ def restore_focus_and_paste(
         start, end = match
         replacement = current[:start] + polished + current[end:]
 
-        if human_type and on_typing_start is not None:
-            on_typing_start()
-
         # Focus may have drifted away from hwnd during the read above (another
         # window stealing foreground, a notification, etc.) - re-check right
         # before the destructive select-all+paste rather than trusting the
@@ -308,13 +317,23 @@ def restore_focus_and_paste(
             return PasteOutcome.FAILED
 
         if human_type:
+            if on_typing_start is not None:
+                on_typing_start()
             pyautogui.hotkey("ctrl", "a")
             # From here on the field is being rewritten piece by piece, so the
-            # clipboard restore is always the delayed kind, and stopping early
-            # leaves the field incomplete.
+            # clipboard restore is always the delayed kind, and stopping early -
+            # an exception included (e.g. pyautogui's mouse-in-corner fail-safe,
+            # which a typing run is long enough to trip) - leaves it incomplete.
             paste_sent = True
             newline = "\r\n" if "\r\n" in current else "\n"
-            if not _type_replacement(hwnd, current[:start], polished, current[end:], newline):
+            try:
+                completed = _type_replacement(
+                    hwnd, current[:start], polished, current[end:], newline
+                )
+            except Exception as e:
+                logger.warning(f"Human typing failed part-way: {type(e).__name__}: {e}")
+                completed = False
+            if not completed:
                 final_clipboard = replacement
                 return PasteOutcome.INTERRUPTED
             logger.debug("Typed via simulated keystrokes")

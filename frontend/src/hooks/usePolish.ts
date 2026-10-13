@@ -104,10 +104,15 @@ export function usePolish(onError: (message: string) => void) {
     return () => window.removeEventListener(JOB_CANCELLED_EVENT, onCancelled);
   }, [setStatus]);
 
+  // Also terminates a run still in flight: its result is about to be ignored anyway
+  // (lastOriginalRef no longer matches), and without setBusy(false) here the tab would
+  // stay busy - input and button disabled - with nothing left to ever clear it.
   const clear = useCallback(() => {
+    void api().cancel_job("polish");
     setOriginal("");
     setResults([]);
     setStatus("", "gray");
+    setBusy(false);
     lastOriginalRef.current = "";
   }, [setStatus]);
 

@@ -139,6 +139,15 @@ class Api:
         finally:
             self._tray_icon = None
 
+    def _notify(self, message: str) -> None:
+        """Best-effort tray balloon, for news the user must get while the window is hidden."""
+        if self._tray_icon is None:
+            return
+        try:
+            self._tray_icon.notify(message, APP_NAME)
+        except Exception as exc:
+            logger.debug(f"tray notify failed: {exc}")
+
     def _eval(self, js: str) -> None:
         if self._window is None:
             return
@@ -169,6 +178,17 @@ class Api:
             if prev_kind != kind:
                 self._eval(f"window.onJobCancelled({_js(prev_kind)})")
         return token
+
+    def cancel_job(self, kind: str) -> dict:
+        """Terminate the running polish/translate of `kind`, if there is one (Clear)."""
+        with self._job_lock:
+            job = self._job
+            if job is None or job[0] != kind:
+                return {"ok": True}
+            self._job = None
+        job[1].cancel()
+        logger.info(f"Terminated running {kind} on request")
+        return {"ok": True}
 
     def _end_job(self, token: CancelToken) -> None:
         with self._job_lock:
@@ -456,6 +476,10 @@ class Api:
         # on the clipboard, which this would replace with just the polished part.
         if outcome is PasteOutcome.FAILED and pyperclip is not None:
             pyperclip.copy(text)
+        if outcome is PasteOutcome.INTERRUPTED:
+            # This window was hidden when typing started, so its status line alone
+            # would leave the half-written field unexplained.
+            self._notify(t(Msg.TYPING_INTERRUPTED))
         return {
             "ok": True,
             "pasted": outcome is PasteOutcome.PASTED,
