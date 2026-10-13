@@ -53,7 +53,9 @@ export const PolishTab = forwardRef<PolishTabHandle, PolishTabProps>(function Po
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (!active || !e.altKey) return;
-      const match = /^Digit([0-9])$/.exec(e.code);
+      // e.code is empty for keys injected without a scan code (remote-desktop clients,
+      // on-screen and remapping tools), so fall back to the character itself.
+      const match = /^Digit([0-9])$/.exec(e.code) ?? /^([0-9])$/.exec(e.key);
       if (!match) return;
       const tag = (document.activeElement as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
