@@ -10,8 +10,8 @@ reading), trading the same AV-heuristic risk for compatibility with apps where a
 real simulated paste succeeds but direct UI Automation writes don't.
 
 With the "type like a human" setting on, the final paste is replaced by typing the
-polished text character by character (see humantype.py); the text around it and
-its line breaks are still pasted.
+polished text character by character (see humantype.py); the text around it is
+still pasted.
 """
 
 import ctypes
@@ -33,9 +33,9 @@ from app.core.clipboard import (
 from app.core.humantype import type_text
 
 # Given to the target app to read the clipboard after a simulated Ctrl+V that is
-# followed by more input (human typing pastes the surrounding text and each line
-# break as separate steps) - without it the next clipboard write or keystroke can
-# overtake a paste the app hasn't processed yet.
+# followed by more input (human typing pastes the text before the selection, then
+# types) - without it the first keystrokes can overtake a paste the app hasn't
+# processed yet.
 _PASTE_SETTLE_SECONDS = 0.12
 
 
@@ -166,7 +166,7 @@ def _finish_restore(value: str, *, delayed: bool) -> None:
     restore()
 
 
-def _type_replacement(hwnd: int, prefix: str, polished: str, suffix: str, newline: str) -> bool:
+def _type_replacement(hwnd: int, prefix: str, polished: str, suffix: str) -> bool:
     """Human-typing counterpart of the select-all + paste: with the whole field
     selected, paste `prefix`, type `polished`, then paste `suffix`. Only the
     polished text is typed - retyping the untouched text around it would be slow
@@ -190,13 +190,7 @@ def _type_replacement(hwnd: int, prefix: str, polished: str, suffix: str, newlin
         # the very first character would leave the old content in place of it.
         pyautogui.press("backspace")
 
-    # Line breaks are pasted, not typed: a typed Enter sends the message in most
-    # chat apps, where a pasted line break is just a line break.
-    if not type_text(
-        _normalize_newlines(polished),
-        insert_newline=lambda: paste(newline),
-        still_focused=still_focused,
-    ):
+    if not type_text(_normalize_newlines(polished), still_focused=still_focused):
         return False
 
     if suffix:
@@ -325,11 +319,8 @@ def restore_focus_and_paste(
             # an exception included (e.g. pyautogui's mouse-in-corner fail-safe,
             # which a typing run is long enough to trip) - leaves it incomplete.
             paste_sent = True
-            newline = "\r\n" if "\r\n" in current else "\n"
             try:
-                completed = _type_replacement(
-                    hwnd, current[:start], polished, current[end:], newline
-                )
+                completed = _type_replacement(hwnd, current[:start], polished, current[end:])
             except Exception as e:
                 logger.warning(f"Human typing failed part-way: {type(e).__name__}: {e}")
                 completed = False

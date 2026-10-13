@@ -97,7 +97,7 @@ copying the result to the clipboard instead, so the user can paste manually.
 With **Type like a human** on, the final select-all + paste becomes select-all, paste the text
 before the original selection (if any), type the polished text one character at a time via
 `SendInput` Unicode events, then paste the text after it. Line breaks inside the polished text
-are pasted rather than typed, since a typed Enter sends the message in most chat apps. Typing
+are typed as Shift+Enter, since a bare Enter sends the message in most chat apps. Typing
 stops if the target window loses focus, if Ctrl/Alt/Win stays held, if Windows rejects the
 input, or when either global hotkey fires (its capture would otherwise select text the next typed
 character replaces); the field is then half-written, so the full intended content is left on the

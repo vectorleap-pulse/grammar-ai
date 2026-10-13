@@ -69,6 +69,10 @@ except ImportError:  # pragma: no cover - Windows-only runtime dependency
     pyperclip = None  # type: ignore[assignment]
 
 
+# How long a hotkey capture waits for the page to finish loading before giving up.
+_PAGE_READY_TIMEOUT_SECONDS = 15.0
+
+
 def _js(value: Any) -> str:
     """Safely embed a Python value as a JS expression argument."""
     return json.dumps(value)
@@ -198,12 +202,37 @@ class Api:
     # ------------------------------------------------------------------ hotkeys
 
     def _on_polish_hotkey(self, text: str) -> None:
-        self._eval(f"window.onHotkeyCapture('polish', {_js(text)})")
-        self._show_window()
+        self._deliver_capture("polish", text)
 
     def _on_translate_hotkey(self, text: str) -> None:
-        self._eval(f"window.onHotkeyCapture('translate', {_js(text)})")
+        self._deliver_capture("translate", text)
+
+    def _deliver_capture(self, kind: str, text: str) -> None:
+        """Hand a hotkey capture to the page and show the window.
+
+        The hotkeys are live as soon as the window object exists, but the page
+        only assigns `window.onHotkeyCapture` once React has mounted - a hotkey
+        pressed in the first seconds after launch (routine with autorun's
+        `--tray-only` start) would otherwise be dropped with nothing but an
+        empty window to show for it. So wait for the handler before pushing.
+        """
         self._show_window()
+        if self._window is None:
+            return
+        deadline = time.monotonic() + _PAGE_READY_TIMEOUT_SECONDS
+        while True:
+            try:
+                ready = self._window.evaluate_js("typeof window.onHotkeyCapture === 'function'")
+            except Exception as e:
+                logger.debug(f"page readiness check failed: {e}")
+                ready = False
+            if ready:
+                break
+            if time.monotonic() >= deadline:
+                logger.warning(f"Page not ready - dropping {kind} hotkey capture")
+                return
+            time.sleep(0.2)
+        self._eval(f"window.onHotkeyCapture({_js(kind)}, {_js(text)})")
 
     def _show_window(self) -> None:
         if self._window is None:
@@ -217,6 +246,39 @@ class Api:
             bring_to_foreground(self._window.native.Handle.ToInt64())  # type: ignore[attr-defined]
         except Exception as e:
             logger.debug(f"show_window failed: {e}")
+        self._focus_page()
+
+    def _focus_page(self) -> None:
+        """Put keyboard focus inside the page, not just on the window around it.
+
+        pywebview focuses its WebView2 control once, when the window is first shown.
+        After a hide/show (every hotkey use once the app lives in the tray) the
+        window comes back as the foreground window but the page itself has no
+        focus, so its key handlers - Alt+1..0 to Use a result, Escape to close -
+        stay dead until the user clicks into it. Best-effort: this reaches into
+        pywebview's WinForms form, which is not public API.
+        """
+        if self._window is None:
+            return
+        try:
+            from System import Action  # type: ignore[import-not-found]
+
+            form: Any = self._window.native  # type: ignore[attr-defined]
+
+            def focus() -> None:
+                form.browser.webview.Focus()
+
+            form.Invoke(Action(focus))
+        except Exception as e:
+            logger.debug(f"focus_page failed: {e}")
+            return
+        # Focusing the control makes the browser focus the page's first focusable
+        # element (a titlebar button), where a stray Space/Enter would press it.
+        # Drop that, leaving the page focused with nothing in particular selected.
+        self._eval(
+            "(() => { const el = document.activeElement;"
+            " if (el && el.tagName === 'BUTTON') el.blur(); })()"
+        )
 
     def _poll_show_signal(self) -> None:
         while True:

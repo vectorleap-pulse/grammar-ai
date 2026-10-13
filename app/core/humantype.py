@@ -13,8 +13,11 @@ of a single Ctrl+V. Two halves:
   correctly regardless of the active keyboard layout (pyautogui's `write()` only
   knows the keys of a US layout and silently drops everything else).
 
-Line breaks are not typed here: Enter sends the message in most chat apps, so the
-caller supplies how to insert one (focus.py pastes it, same as its normal path).
+Line breaks are typed as Shift+Enter, never a bare Enter: Enter sends the message
+in most chat apps, where Shift+Enter is the line break - and plain text boxes and
+editors take Shift+Enter as a line break too. (Pasting a lone line break instead
+was tried and dropped: rich-text inputs, i.e. every web chat app, place it and the
+caret inconsistently.)
 """
 
 import ctypes
@@ -145,8 +148,7 @@ def plan_keystrokes(text: str, rng: Optional[random.Random] = None) -> Iterator[
             typed = 1
             if rng.random() < _TYPO_LATE_NOTICE_CHANCE:
                 # Carry on with the next few characters before noticing. Stops at a
-                # line break: that one is inserted by the caller, not undone by
-                # a backspace the same way in every app.
+                # line break: a backspace doesn't undo one the same way in every app.
                 for follow in text[i + 1 : i + 1 + rng.randint(1, _TYPO_LATE_NOTICE_MAX_CHARS)]:
                     if follow == "\n":
                         break
@@ -167,6 +169,8 @@ INPUT_KEYBOARD = 1
 KEYEVENTF_KEYUP = 0x0002
 KEYEVENTF_UNICODE = 0x0004
 VK_BACK = 0x08
+VK_RETURN = 0x0D
+VK_SHIFT = 0x10
 VK_LWIN = 0x5B
 VK_RWIN = 0x5C
 
@@ -241,17 +245,23 @@ def _send_backspace() -> bool:
     return _send([_key_event(VK_BACK, 0, 0), _key_event(VK_BACK, 0, KEYEVENTF_KEYUP)])
 
 
+def _send_newline() -> bool:
+    return _send(
+        [
+            _key_event(VK_SHIFT, 0, 0),
+            _key_event(VK_RETURN, 0, 0),
+            _key_event(VK_RETURN, 0, KEYEVENTF_KEYUP),
+            _key_event(VK_SHIFT, 0, KEYEVENTF_KEYUP),
+        ]
+    )
+
+
 def stop_typing() -> None:
     """Make a running `type_text()` stop before its next keystroke. No-op otherwise."""
     _stop.set()
 
 
-def type_text(
-    text: str,
-    *,
-    insert_newline: Callable[[], None],
-    still_focused: Callable[[], bool],
-) -> bool:
+def type_text(text: str, *, still_focused: Callable[[], bool]) -> bool:
     """Type `text` into the focused window. Returns False if typing stopped early.
 
     `still_focused` is checked before every keystroke - typing takes a while, and a
@@ -281,8 +291,7 @@ def type_text(
         if key.kind == BACKSPACE:
             ok = _send_backspace()
         elif key.char == "\n":
-            insert_newline()
-            ok = True
+            ok = _send_newline()
         else:
             ok = _send_char(key.char)
         if not ok:
