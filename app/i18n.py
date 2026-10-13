@@ -25,6 +25,7 @@ class Msg(StrEnum):
 
     # main tab
     CLEAR = "Clear"
+    STOP = "Stop"
     SETTINGS = "Settings"
     ORIGINAL_TEXT = "Original Text"
     TONE_LABEL = "Tone:"
@@ -132,6 +133,7 @@ class Msg(StrEnum):
 _TRANSLATIONS: dict[str, dict[Msg, str]] = {
     "es": {
         Msg.CLEAR: "Limpiar",
+        Msg.STOP: "Detener",
         Msg.SETTINGS: "Configuración",
         Msg.ORIGINAL_TEXT: "Texto original",
         Msg.TONE_LABEL: "Tono:",
@@ -214,6 +216,7 @@ _TRANSLATIONS: dict[str, dict[Msg, str]] = {
     },
     "fr": {
         Msg.CLEAR: "Effacer",
+        Msg.STOP: "Arrêter",
         Msg.SETTINGS: "Paramètres",
         Msg.ORIGINAL_TEXT: "Texte original",
         Msg.TONE_LABEL: "Ton :",
@@ -296,6 +299,7 @@ _TRANSLATIONS: dict[str, dict[Msg, str]] = {
     },
     "de": {
         Msg.CLEAR: "Leeren",
+        Msg.STOP: "Stoppen",
         Msg.SETTINGS: "Einstellungen",
         Msg.ORIGINAL_TEXT: "Originaltext",
         Msg.TONE_LABEL: "Ton:",
@@ -378,6 +382,7 @@ _TRANSLATIONS: dict[str, dict[Msg, str]] = {
     },
     "ja": {
         Msg.CLEAR: "クリア",
+        Msg.STOP: "停止",
         Msg.SETTINGS: "設定",
         Msg.ORIGINAL_TEXT: "元のテキスト",
         Msg.TONE_LABEL: "トーン:",
@@ -460,6 +465,7 @@ _TRANSLATIONS: dict[str, dict[Msg, str]] = {
     },
     "ko": {
         Msg.CLEAR: "지우기",
+        Msg.STOP: "중지",
         Msg.SETTINGS: "설정",
         Msg.ORIGINAL_TEXT: "원본 텍스트",
         Msg.TONE_LABEL: "톤:",

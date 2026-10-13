@@ -72,14 +72,15 @@ export const PolishTab = forwardRef<PolishTabHandle, PolishTabProps>(function Po
   return (
     <div className={cn("flex flex-col gap-2", !active && "hidden")}>
       <div className="flex items-center gap-1.5">
+        {/* While a run is in flight the same button stops it. */}
         <Button
           type="button"
           size="sm"
+          variant={polish.busy ? "outline" : "default"}
           className="w-40 text-sm"
-          disabled={polish.busy}
-          onClick={triggerFromButton}
+          onClick={polish.busy ? polish.stop : triggerFromButton}
         >
-          {boot.strings.POLISH} ({boot.polishHotkey})
+          {polish.busy ? boot.strings.STOP : `${boot.strings.POLISH} (${boot.polishHotkey})`}
         </Button>
         <span className="flex-1" />
         <label className="whitespace-nowrap text-sm text-muted-foreground">{boot.strings.TONE_LABEL}</label>
@@ -126,7 +127,7 @@ export const PolishTab = forwardRef<PolishTabHandle, PolishTabProps>(function Po
         />
       </div>
 
-      <div className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-muted-foreground">
+      <div className="mt-1 flex flex-wrap items-center gap-x-1.5 text-sm font-semibold text-muted-foreground">
         <span className="shrink-0">
           {boot.strings.POLISHED_VERSIONS}: {outputLanguageLabel()}
         </span>
@@ -137,11 +138,7 @@ export const PolishTab = forwardRef<PolishTabHandle, PolishTabProps>(function Po
         ) : null}
         <span
           role="status"
-          title={polish.status.text}
-          className={cn(
-            "min-w-0 flex-1 truncate text-right font-normal",
-            statusColorClass(polish.status.color)
-          )}
+          className={cn("ml-auto text-right font-normal", statusColorClass(polish.status.color))}
         >
           {polish.status.text}
         </span>

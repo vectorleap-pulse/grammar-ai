@@ -1,4 +1,5 @@
 import json
+import re
 import threading
 from typing import Callable, Optional
 
@@ -66,15 +67,14 @@ def _is_english(language: str) -> bool:
 
 # Appended to the system prompt when the "human-written output" setting is on. The
 # default prompt produces text that is too clean and evenly built, which is what
-# reads as machine-written - so this targets the strongest tells in both directions:
-# it bans the usual LLM constructions and vocabulary, asks for uneven rhythm and for
-# keeping the writer's own wording. Slips (a typo, a missing comma) are allowed but
-# deliberately optional and rare: the human feel is meant to come from rhythm and
-# wording, with a mistake surviving only once in a while.
+# reads as machine-written - so this bans the usual LLM constructions and vocabulary
+# and asks for uneven rhythm and the writer's own wording. Slips (a typo, a missing
+# comma) are allowed but deliberately optional and rare: the human feel is meant to
+# come from rhythm and wording. Kept short on purpose - it is sent with every
+# request, and free provider tiers meter tokens per minute.
 _HUMAN_WRITTEN_AVOID_EN = (
-    '- Words and phrases: "delve", "leverage", "seamless", "robust", "crucial", "moreover", '
-    '"furthermore", "additionally", "in conclusion", "it\'s worth noting", "rest assured", '
-    '"I hope this helps", "I hope this finds you well", "feel free to".\n'
+    ', or words like "delve", "leverage", "seamless", "robust", "crucial", "moreover", '
+    '"furthermore", "additionally", "rest assured", "feel free to", "I hope this helps"'
 )
 
 
@@ -85,56 +85,61 @@ def _human_written_rules(language: str, translation: bool = False) -> str:
     lang = (language or "English").strip() or "English"
     english = _is_english(lang)
     wording = (
-        "- Phrase it the way a native speaker would say it off the cuff, not as a careful, "
-        "literal rendering. The meaning stays exactly the source's."
+        "Phrase it the way a native speaker would say it off the cuff, not as a careful "
+        "literal rendering; the meaning stays exactly the source's, and every word is "
+        "translated (only names, URLs and code stay as they are)."
         if translation
-        else "- Keep the writer's own wording and quirks wherever they already work. Change "
-        "as little as the tone and goal need; do not rewrite every phrase."
+        else "Keep the writer's own wording wherever it already works; change only what "
+        "the tone and goal need."
     )
     frequency = (
-        "- Follow the source's register: if it is formal or professional, almost never."
+        "almost never when the source is formal"
         if translation
-        else "- Formal, professional, assertive and diplomatic tones: almost never.\n"
-        "- Do not repeat the same slip across goal versions; most versions should be clean."
+        else "almost never in formal, professional, assertive or diplomatic tones, and not "
+        "the same one in two goal versions"
     )
     slips = (
-        "a typo (two letters swapped, a letter missing or doubled), a missing comma or "
-        'apostrophe ("dont", "its" for "it\'s"), a lowercase sentence start or a lowercase '
-        '"i", a small grammar slip (a dropped article, a slightly wrong verb form or '
-        "preposition)"
+        "a swapped, missing or doubled letter, a missing comma or apostrophe, a lowercase "
+        'sentence start or "i", a dropped article'
         if english
-        else f"the slips native {lang} writers actually make when typing fast: a typo "
-        "(letters swapped, missing, or doubled), a missing accent or diacritic, a missing "
-        "comma, a lowercase sentence start, a small agreement or particle slip"
+        else f"what native {lang} writers do when typing fast: a swapped, missing or doubled "
+        "letter, a missing accent, a missing comma, a lowercase sentence start"
     )
     return f"""
 
-## Human-written mode (overrides every conflicting rule above)
-The result must read as something a real person typed themselves in one pass, not as text a model cleaned up. Readers spot machine writing by how even and flawless it is, so do NOT produce evenly built, over-polished text.
-
-How people actually write:
-- Uneven rhythm. Mix short sentences with longer ones, and let a fragment stand. Never make sentences similar in length or shape.
-- Plain everyday words and contractions. Starting a sentence with "And", "But" or "So" is fine.
-{wording}
-- Loose structure: no neat parallel constructions, no lists of exactly three, no "not just X but Y", no closing line that sums things up.
-
-Never use these machine-writing tells:
-- Em dashes, semicolons, curly quotes, ellipsis characters, emoji, or any markdown.
-{_HUMAN_WRITTEN_AVOID_EN if english else ""}- Stock openers and closers, and filler transitions.
-
-A small slip may survive now and then, the way it does when a real person types:
-- This is optional and rare. Most results should have none at all; the human feel comes from the rhythm and wording above, not from mistakes. When one does appear it is a single slip in a longer text, never more than one per 60 words, and never in a text of 12 words or fewer.
-{frequency}
-- Allowed kinds: {slips}.
-- Never touch names, numbers, dates, URLs, email addresses, code, or quoted content, and never let a slip change or blur the meaning.
-- Do not mark, explain, or apologize for it.
+## Human-written mode (overrides the conflicting style and correction rules above, never the line-ending rule)
+The result must read as typed by a real person in one pass, not as text a model cleaned up.
+- Line breaks stay exactly where the input has them, same count, as the hard rule says.
+- Uneven rhythm: mix short and long sentences, and let a fragment stand.
+- Plain everyday words and contractions. "And", "But" or "So" may start a sentence.
+- {wording}
+- No neat parallel constructions, lists of exactly three, "not just X but Y", or closing line that sums things up.
+- Never use em dashes, semicolons, curly quotes, ellipsis characters, emoji, markdown, stock openers or closers, filler transitions{_HUMAN_WRITTEN_AVOID_EN if english else ""}.
+- A small slip may survive once in a while ({slips}). This is optional and rare: most results have none, never more than one per 60 words, none in a text of 12 words or fewer, {frequency}. Never in names, numbers, dates, URLs, email addresses, code or quoted content; never changing the meaning; never marked or explained.
 """
 
 
+def _strip_machine_tells(text: str, language: str) -> str:
+    """Remove the punctuation tells the human-written prompt bans but models still
+    emit - seen with a real model in formal tones, where curly quotes and semicolons
+    came back despite the instruction. These are mechanical, so they are fixed here
+    rather than left to the model: typographic apostrophes and dashes, the ellipsis
+    character, trailing spaces (a markdown line break), and for English also curly
+    double quotes and clause-joining semicolons. Other languages keep their own
+    quotation marks and semicolon conventions.
+    """
+    text = text.replace("\u2019", "'").replace("\u2018", "'").replace("\u2026", "...")
+    text = re.sub(r"[ \t]*[\u2014\u2013][ \t]*", " - ", text)
+    text = re.sub(r"[ \t]+$", "", text, flags=re.MULTILINE)
+    if _is_english(language):
+        text = text.replace("\u201c", '"').replace("\u201d", '"')
+        text = re.sub(r"; +([a-z])", lambda m: ". " + m.group(1).upper(), text)
+    return text
+
+
 _HUMAN_WRITTEN_REMINDER = (
-    "\n\nHUMAN-WRITTEN MODE: every version must read as typed by a real person in one pass. "
-    "Uneven sentence lengths, plain words, no em dashes or semicolons. A rare small slip is "
-    "allowed as described in the system prompt, but it is optional - most versions have none."
+    "\n\nHUMAN-WRITTEN MODE applies: every version must read as typed by a real person, "
+    "per the system prompt. Slips are optional and rare."
 )
 
 
@@ -245,6 +250,8 @@ def _tone_extra(tone: Tone, language: str) -> str:
 _clients: dict[tuple[str, str], OpenAI] = {}
 _MAX_INFERENCE_ATTEMPTS = 3
 _BACKOFF_INITIAL_SECONDS = 1
+# A Retry-After longer than this is not waited out - the run just fails with the error.
+_MAX_RETRY_AFTER_SECONDS = 60
 
 
 def _get_client(config: AppConfig) -> OpenAI:
@@ -271,6 +278,25 @@ def _open_client(config: AppConfig, cancel: Optional[CancelToken]) -> OpenAI:
     return client
 
 
+def _retry_delay(error: Exception, attempt: int) -> float:
+    """Seconds to wait before the next attempt: exponential backoff, or longer when
+    the provider says so. Rate-limited responses (routine on free tiers, which meter
+    tokens per minute) carry a Retry-After that the short backoff alone would give up
+    well inside of. The SDK would honor it itself, but its retries are off for
+    cancellable calls (see `_open_client`), so it is done here - where the wait can
+    also be cut short by a cancel.
+    """
+    delay = float(_BACKOFF_INITIAL_SECONDS * (2 ** (attempt - 1)))
+    headers = getattr(getattr(error, "response", None), "headers", None)
+    try:
+        retry_after = float(headers.get("retry-after", "")) if headers is not None else 0.0
+    except (AttributeError, TypeError, ValueError):
+        return delay
+    if 0 < retry_after <= _MAX_RETRY_AFTER_SECONDS:
+        return max(delay, retry_after + 0.5)
+    return delay
+
+
 def _create_chat_completion(client: OpenAI, cancel: Optional[CancelToken] = None, **kwargs):
     cancel = cancel or CancelToken()
     last_exception: Exception | None = None
@@ -289,9 +315,9 @@ def _create_chat_completion(client: OpenAI, cancel: Optional[CancelToken] = None
             if attempt == _MAX_INFERENCE_ATTEMPTS:
                 logger.error(f"LLM request failed after {attempt} attempts: {e}")
                 raise
-            delay = _BACKOFF_INITIAL_SECONDS * (2 ** (attempt - 1))
+            delay = _retry_delay(e, attempt)
             logger.warning(
-                f"LLM request failed (attempt {attempt}/{_MAX_INFERENCE_ATTEMPTS}): {e}. Retrying in {delay}s..."
+                f"LLM request failed (attempt {attempt}/{_MAX_INFERENCE_ATTEMPTS}): {e}. Retrying in {delay:.1f}s..."
             )
         except Exception as e:
             if cancel.cancelled:
@@ -300,10 +326,10 @@ def _create_chat_completion(client: OpenAI, cancel: Optional[CancelToken] = None
             if attempt == _MAX_INFERENCE_ATTEMPTS:
                 logger.error(f"LLM request failed after {attempt} attempts: {e}")
                 raise
-            delay = _BACKOFF_INITIAL_SECONDS * (2 ** (attempt - 1))
+            delay = _retry_delay(e, attempt)
             logger.warning(
                 f"Unexpected error calling LLM (attempt {attempt}/{_MAX_INFERENCE_ATTEMPTS}): "
-                f"{type(e).__name__}: {e}. Retrying in {delay}s..."
+                f"{type(e).__name__}: {e}. Retrying in {delay:.1f}s..."
             )
         if cancel.wait(delay):
             raise Cancelled()
@@ -399,7 +425,10 @@ def polish_text(
     data = json.loads(content)
     results: list[PolishedText] = []
     for goal in active_goals:
-        result = PolishedText(tone=tone, goal=goal, text=(data.get(goal, "") or "").strip())
+        polished = (data.get(goal, "") or "").strip()
+        if human_written:
+            polished = _strip_machine_tells(polished, config.output_language)
+        result = PolishedText(tone=tone, goal=goal, text=polished)
         results.append(result)
         if on_result:
             on_result(result)
@@ -442,7 +471,8 @@ def translate_text(
     finally:
         if cancel is not None:
             cancel.detach()
-    return (response.choices[0].message.content or "").strip()
+    translated = (response.choices[0].message.content or "").strip()
+    return _strip_machine_tells(translated, target_language) if human_written else translated
 
 
 def check_connection(config: AppConfig) -> tuple[bool, str]:

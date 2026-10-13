@@ -27,8 +27,10 @@ Windows only. No browser extension, no Linux/macOS support at this time.
   focus) trigger "Use" on the 1st through 10th result card, as a keyboard alternative to clicking.
 - Every Polish result is saved to History (original text, polished text, tone, goal, timestamp).
 - Starting a new Polish or Translate terminates whichever run is still in flight (of either
-  kind): its request is closed and its result is never shown. "Clear" does the same for its
-  own tab's run.
+  kind): its request is closed and its result is never shown. While a tab is busy its run button becomes "Stop"; "Stop" and
+  "Clear" both terminate that tab's run ("Stop" keeps the text).
+- Each tab shows its current status (in progress, ready, pasted/copied, error) next to the
+  results heading.
 
 ### Translate
 

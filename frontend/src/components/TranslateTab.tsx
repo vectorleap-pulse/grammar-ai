@@ -49,14 +49,15 @@ export const TranslateTab = forwardRef<TranslateTabHandle, TranslateTabProps>(fu
   return (
     <div className={cn("flex flex-col gap-2", !active && "hidden")}>
       <div className="flex items-center gap-1.5">
+        {/* While a run is in flight the same button stops it. */}
         <Button
           type="button"
           size="sm"
+          variant={translate.busy ? "outline" : "default"}
           className="w-40 text-sm"
-          disabled={translate.busy}
-          onClick={triggerFromButton}
+          onClick={translate.busy ? translate.stop : triggerFromButton}
         >
-          {boot.strings.TRANSLATE} ({boot.translateHotkey})
+          {translate.busy ? boot.strings.STOP : `${boot.strings.TRANSLATE} (${boot.translateHotkey})`}
         </Button>
         <span className="flex-1" />
         <Button
@@ -85,7 +86,7 @@ export const TranslateTab = forwardRef<TranslateTabHandle, TranslateTabProps>(fu
       </div>
 
       <div>
-        <div className="mb-1 flex items-center gap-1.5 text-sm font-semibold text-muted-foreground">
+        <div className="mb-1 flex flex-wrap items-center gap-x-1.5 text-sm font-semibold text-muted-foreground">
           <span className="shrink-0">
             {boot.strings.TRANSLATED_TEXT}: {boot.translateLanguage}
           </span>
@@ -96,11 +97,7 @@ export const TranslateTab = forwardRef<TranslateTabHandle, TranslateTabProps>(fu
           ) : null}
           <span
             role="status"
-            title={translate.status.text}
-            className={cn(
-              "min-w-0 flex-1 truncate text-right font-normal",
-              statusColorClass(translate.status.color)
-            )}
+            className={cn("ml-auto text-right font-normal", statusColorClass(translate.status.color))}
           >
             {translate.status.text}
           </span>

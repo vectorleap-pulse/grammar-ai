@@ -170,9 +170,14 @@ table (all `Msg` members) once at load, and components render from that dict via
   worker thread. `Api._begin_job()` uses this to keep at most one run in flight across both
   kinds - a new run terminates the previous one, which then never pushes a result; a
   terminated run of the *other* kind is reported to the page via `window.onJobCancelled(kind)`
-  so that tab leaves its busy state. Each tab's Clear button terminates its own run through
-  `Api.cancel_job(kind)`. The "human-written output" setting appends
-  `_human_written_rules()` to the system prompt of both.
+  so that tab leaves its busy state. While a tab is busy its run button turns into Stop; Stop
+  and Clear both terminate that tab's run through `Api.cancel_job(kind)`. Because the SDK's
+  retries are off for these calls, `_retry_delay()` honors a 429's `Retry-After` itself (up to
+  60s, cancellable) - free provider tiers meter tokens per minute, and the plain 1s/2s backoff
+  gives up well inside a typical wait. The "human-written output" setting appends
+  `_human_written_rules()` to the system prompt of both (kept short: it rides on every
+  request) and runs results through `_strip_machine_tells()`, which removes the punctuation
+  tells models emit despite the instruction (curly quotes, dashes, semicolons).
 
 **Important**: both hotkeys' capture (`app/core/hotkey.py`) and Polish's paste-back (`app/core/focus.py`)
 use the clipboard-blank/simulate-keys/poll/restore pattern, trading the same AV-heuristic risk

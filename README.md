@@ -33,8 +33,8 @@ Rewrite text into one or more **tones**, each generated for several writing **go
 
 Every polished result is saved to **History** for later reference.
 
-Starting a new Polish or Translate while one is still running terminates the running one, and so
-does **Clear**.
+While a run is in progress its button turns into **Stop**. Starting a new Polish or Translate
+terminates the one still running, and so does **Clear**.
 
 <div align="center">
 

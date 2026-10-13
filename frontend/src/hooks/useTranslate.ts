@@ -68,15 +68,19 @@ export function useTranslate(onError: (message: string) => void) {
     return () => window.removeEventListener(JOB_CANCELLED_EVENT, onCancelled);
   }, [setStatus]);
 
-  // Also terminates a run still in flight - otherwise its result would land in the
-  // just-cleared tab.
-  const clear = useCallback(() => {
+  // Terminates the run in flight, keeping the text so it can be edited and sent again.
+  // setBusy(false) has to happen here: the terminated run never reports back.
+  const stop = useCallback(() => {
     void api().cancel_job("translate");
-    setOriginal("");
-    setOutput("");
     setStatus("", "gray");
     setBusy(false);
   }, [setStatus]);
 
-  return { original, setOriginal, output, status, busy, run, clear };
+  const clear = useCallback(() => {
+    stop();
+    setOriginal("");
+    setOutput("");
+  }, [stop]);
+
+  return { original, setOriginal, output, status, busy, run, stop, clear };
 }
