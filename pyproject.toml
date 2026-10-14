@@ -12,6 +12,7 @@ dependencies = [
     "pystray>=0.19",
     "Pillow>=9.0",
     "pywebview>=5.0",
+    "claude-agent-sdk>=0.1",
 ]
 
 [project.optional-dependencies]

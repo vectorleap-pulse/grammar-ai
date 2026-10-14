@@ -1,5 +1,6 @@
 from datetime import datetime
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -29,10 +30,17 @@ class Goal(StrEnum):
     CLEAN = "clean"
 
 
+# "api_key": an OpenAI-compatible endpoint (base URL + key + model).
+# "claude_local": the locally installed, signed-in `claude` binary via the Claude Agent SDK.
+AuthMethod = Literal["api_key", "claude_local"]
+
+
 class AppConfig(BaseModel):
+    auth_method: AuthMethod = "api_key"
     base_url: str = "https://api.openai.com/v1"
     model: str = "gpt-4o-mini"
     api_key: str = ""
+    claude_model: str = "haiku"
     output_language: str = "English"
     context: str = ""
 

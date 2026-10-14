@@ -17,16 +17,18 @@ class Cancelled(Exception):
 class CancelToken:
     """Lets another thread terminate one in-flight polish/translate call.
 
-    The sync OpenAI client has no per-request cancel, so a cancellable call gets
-    its own client (see `_open_client`) and `cancel()` closes it: that drops the
-    underlying HTTP connection, which makes the blocked request raise in the
-    worker thread instead of running to completion in the background.
+    Neither backend has a per-request cancel, so a cancellable call registers a
+    close callback via `attach()` and `cancel()` runs it. For the OpenAI client
+    (see `_open_client`) that closes the call's own client, dropping the HTTP
+    connection; for local Claude (see `claude_local`) it cancels the asyncio task
+    driving the CLI, which terminates the subprocess. Either way the blocked call
+    raises in the worker thread instead of running to completion in the background.
     """
 
     def __init__(self) -> None:
         self._event = threading.Event()
         self._lock = threading.Lock()
-        self._client: Optional[OpenAI] = None
+        self._close: Optional[Callable[[], None]] = None
 
     @property
     def cancelled(self) -> bool:
@@ -35,30 +37,30 @@ class CancelToken:
     def cancel(self) -> None:
         self._event.set()
         with self._lock:
-            client, self._client = self._client, None
-        if client is not None:
+            close, self._close = self._close, None
+        if close is not None:
             try:
-                client.close()
+                close()
             except Exception as e:
-                logger.debug(f"closing cancelled LLM client failed: {e}")
+                logger.debug(f"closing cancelled LLM call failed: {e}")
 
     def wait(self, seconds: float) -> bool:
         """Sleep up to `seconds`; returns True as soon as the token is cancelled."""
         return self._event.wait(seconds)
 
-    def attach(self, client: OpenAI) -> None:
+    def attach(self, close: Callable[[], None]) -> None:
         with self._lock:
             if not self._event.is_set():
-                self._client = client
+                self._close = close
                 return
-        client.close()
+        close()
         raise Cancelled()
 
     def detach(self) -> None:
         with self._lock:
-            client, self._client = self._client, None
-        if client is not None:
-            client.close()
+            close, self._close = self._close, None
+        if close is not None:
+            close()
 
 
 def _is_english(language: str) -> bool:
@@ -274,7 +276,7 @@ def _open_client(config: AppConfig, cancel: Optional[CancelToken]) -> OpenAI:
     # call's thread alive, sleeping and retrying on the closed client, before the
     # error ever reached _create_chat_completion (which does the retrying here).
     client = OpenAI(api_key=config.api_key, base_url=config.base_url, max_retries=0)
-    cancel.attach(client)
+    cancel.attach(client.close)
     return client
 
 
@@ -349,6 +351,16 @@ def _create_chat_completion(client: OpenAI, cancel: Optional[CancelToken] = None
     raise last_exception or RuntimeError("Unexpected LLM retry failure")
 
 
+def _json_object_text(reply: str) -> str:
+    """The JSON object in a reply that had no `response_format` to enforce JSON-only
+    output (local Claude): models sometimes wrap it in a ```json fence or a line of
+    preamble, so take the outermost {...} span. Anything else is left for
+    `json.loads` to reject.
+    """
+    start, end = reply.find("{"), reply.rfind("}")
+    return reply[start : end + 1] if 0 <= start < end else reply
+
+
 def _format_batch_request(
     text: str, tone: Tone, goals: list[Goal], language: str, human_written: bool = False
 ) -> str:
@@ -409,32 +421,39 @@ def polish_text(
             f"Do not contradict or override the grammar and structure rules above."
         )
 
-    client = _open_client(config, cancel)
-    try:
-        response = _create_chat_completion(
-            client,
-            cancel,
-            model=config.model,
-            response_format={"type": "json_object"},
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {
-                    "role": "user",
-                    "content": _format_batch_request(
-                        text, tone, active_goals, config.output_language, human_written
-                    ),
-                },
-            ],
+    user_prompt = _format_batch_request(
+        text, tone, active_goals, config.output_language, human_written
+    )
+    if config.auth_method == "claude_local":
+        from app.core import claude_local
+
+        content = _json_object_text(
+            claude_local.complete(system_prompt, user_prompt, config.claude_model, cancel)
         )
-    finally:
-        if cancel is not None:
-            cancel.detach()
-    content = response.choices[0].message.content or "{}"
-    if isinstance(content, dict):
-        content = json.dumps(content)
+    else:
+        client = _open_client(config, cancel)
+        try:
+            response = _create_chat_completion(
+                client,
+                cancel,
+                model=config.model,
+                response_format={"type": "json_object"},
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+            )
+        finally:
+            if cancel is not None:
+                cancel.detach()
+        content = response.choices[0].message.content or "{}"
+        if isinstance(content, dict):
+            content = json.dumps(content)
     logger.debug(f"LLM batch response (first 200 chars): {content[:200]}")
 
-    data = json.loads(content)
+    # strict=False: Claude writes a multi-line version's line breaks raw inside the
+    # JSON string rather than as \n escapes.
+    data = json.loads(content, strict=False)
     results: list[PolishedText] = []
     for goal in active_goals:
         polished = (data.get(goal, "") or "").strip()
@@ -470,25 +489,35 @@ def translate_text(
     )
     if human_written:
         system += _human_written_rules(target_language, translation=True)
-    client = _open_client(config, cancel)
-    try:
-        response = _create_chat_completion(
-            client,
-            cancel,
-            model=config.model,
-            messages=[
-                {"role": "system", "content": system},
-                {"role": "user", "content": f"<input_text>\n{text}\n</input_text>"},
-            ],
-        )
-    finally:
-        if cancel is not None:
-            cancel.detach()
-    translated = (response.choices[0].message.content or "").strip()
+    user_prompt = f"<input_text>\n{text}\n</input_text>"
+    if config.auth_method == "claude_local":
+        from app.core import claude_local
+
+        translated = claude_local.complete(system, user_prompt, config.claude_model, cancel).strip()
+    else:
+        client = _open_client(config, cancel)
+        try:
+            response = _create_chat_completion(
+                client,
+                cancel,
+                model=config.model,
+                messages=[
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": user_prompt},
+                ],
+            )
+        finally:
+            if cancel is not None:
+                cancel.detach()
+        translated = (response.choices[0].message.content or "").strip()
     return _strip_machine_tells(translated, target_language) if human_written else translated
 
 
 def check_connection(config: AppConfig) -> tuple[bool, str]:
+    if config.auth_method == "claude_local":
+        from app.core import claude_local
+
+        return claude_local.check_connection(config.claude_model)
     try:
         _get_client(config).models.list()
         return True, "Connection OK"
