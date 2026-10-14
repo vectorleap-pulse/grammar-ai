@@ -7,25 +7,26 @@ dependencies only load once the user actually picks this method.
 """
 
 import asyncio
+import concurrent.futures
 import shutil
 import subprocess
 import tempfile
-from collections.abc import AsyncGenerator
-from contextlib import aclosing
+import threading
+from collections import OrderedDict
+from collections.abc import Coroutine
 from pathlib import Path
-from typing import Any, Optional, cast
+from typing import Any, Optional
 
 import anyio
 from claude_agent_sdk import (
     AssistantMessage,
     ClaudeAgentOptions,
+    ClaudeSDKClient,
     ClaudeSDKError,
     CLINotFoundError,
-    Message,
     ResultError,
     ResultMessage,
     TextBlock,
-    query,
 )
 from claude_agent_sdk._internal.transport import subprocess_cli
 from loguru import logger
@@ -87,7 +88,7 @@ def find_claude_cli() -> Optional[str]:
 
 
 def _options(system_prompt: str, model: str, cli_path: str) -> ClaudeAgentOptions:
-    # A bare single-turn completion: no tools, no user/project settings, CLAUDE.md
+    # A bare completion, one turn per request: no tools, no user/project settings, CLAUDE.md
     # or MCP servers, and a scratch working directory - the model only rewrites text.
     return ClaudeAgentOptions(
         cli_path=cli_path,
@@ -114,25 +115,218 @@ def _error_from_result(message: ResultMessage | ResultError) -> ClaudeLocalError
     return ClaudeLocalError(text, "auth" if auth else "", status)
 
 
-async def _complete(prompt: str, options: ClaudeAgentOptions) -> str:
+async def _ask(client: ClaudeSDKClient, prompt: str) -> str:
+    await client.query(prompt)
     texts: list[str] = []
     result: Optional[str] = None
-    # aclosing: an error raised mid-stream must still close the SDK's generator (and
-    # with it the CLI process) here, not whenever it is garbage-collected later.
-    stream = cast(AsyncGenerator[Message, None], query(prompt=prompt, options=options))
-    async with aclosing(stream) as messages:
-        async for message in messages:
-            if isinstance(message, AssistantMessage):
-                texts.extend(b.text for b in message.content if isinstance(b, TextBlock))
-            elif isinstance(message, ResultMessage):
-                if message.is_error:
-                    raise _error_from_result(message)
-                result = message.result
+    async for message in client.receive_response():
+        if isinstance(message, AssistantMessage):
+            texts.extend(b.text for b in message.content if isinstance(b, TextBlock))
+        elif isinstance(message, ResultMessage):
+            if message.is_error:
+                raise _error_from_result(message)
+            result = message.result
     return result or "".join(texts)
 
 
-async def _wait(task: "asyncio.Task[str]") -> str:
-    return await task
+async def _close(client: ClaudeSDKClient) -> None:
+    try:
+        await client.disconnect()
+    except Exception as e:
+        logger.debug(f"closing claude process failed: {e}")
+
+
+# (cli_path, model, system_prompt): a warm process is only reusable for the exact
+# options it was started with.
+_Key = tuple[str, str, str]
+
+# Idle processes kept warm - one each for Polish's and Translate's system prompt.
+# Each holds a few hundred MB, so a third key evicts the least recently used.
+_MAX_IDLE = 2
+
+# Sent once to every new process before it goes idle. A /clear alone doesn't do:
+# measured, the first real request on a process is still ~1s slower until one API
+# round trip has gone through it (connection setup and lazy CLI init), so a tiny
+# real request takes that hit up front, then /clear drops it from the history.
+_PRIME_PROMPT = "Reply with exactly: OK"
+
+
+def _log_prewarm_failure(task: "asyncio.Task[ClaudeSDKClient]") -> None:
+    # Retrieving the exception also keeps asyncio from warning that it was never
+    # retrieved, when no call ever comes to take this process.
+    if not task.cancelled() and task.exception() is not None:
+        logger.warning(f"Pre-warming claude failed: {task.exception()}")
+
+
+class _Pool:
+    """Keeps `claude.exe` processes started, primed and idle, so a call skips the
+    CLI's startup (~2s) and first-request overhead (~1s) and pays only for the API
+    round trip.
+
+    Every process serves one call at a time and gets `/clear`ed before going back
+    idle, so no call ever sees another's conversation (the CLI keeps history per
+    process; the SDK's `session_id` does not separate it). The `/clear` runs in the
+    background after the reply is returned, off the caller's critical path.
+
+    All state lives on a private event loop in a daemon thread - an SDK client is
+    bound to the loop it connected on - and is touched only from that loop.
+    Callers submit coroutines from their own threads via `submit()`.
+    """
+
+    def __init__(self) -> None:
+        self._loop = asyncio.new_event_loop()
+        threading.Thread(target=self._loop.run_forever, name="claude-local", daemon=True).start()
+        # Per key, a task resolving to an idle client once it has started and been
+        # primed (or cleared after its last call).
+        self._idle: OrderedDict[_Key, asyncio.Task[ClaudeSDKClient]] = OrderedDict()
+
+    def submit(self, coro: Coroutine[Any, Any, str]) -> "concurrent.futures.Future[str]":
+        return asyncio.run_coroutine_threadsafe(coro, self._loop)
+
+    def prewarm(self, key: _Key) -> None:
+        """Start an idle process for `key` in the background, if none is parked."""
+        self._loop.call_soon_threadsafe(self._prewarm, key)
+
+    def _prewarm(self, key: _Key) -> None:
+        if key not in self._idle:
+            ready = self._loop.create_task(self._start(key, prime=True))
+            ready.add_done_callback(_log_prewarm_failure)
+            self._park(key, ready)
+
+    def _park(self, key: _Key, ready: "asyncio.Task[ClaudeSDKClient]") -> None:
+        old = self._idle.pop(key, None)
+        if old is not None:
+            self._discard_when_ready(old)
+        self._idle[key] = ready
+        while len(self._idle) > _MAX_IDLE:
+            _, evicted = self._idle.popitem(last=False)
+            self._discard_when_ready(evicted)
+
+    def _discard_when_ready(self, ready: "asyncio.Task[ClaudeSDKClient]") -> None:
+        def done(task: "asyncio.Task[ClaudeSDKClient]") -> None:
+            if not task.cancelled() and task.exception() is None:
+                self._loop.create_task(_close(task.result()))
+
+        ready.add_done_callback(done)
+
+    async def _start(self, key: _Key, prime: bool) -> ClaudeSDKClient:
+        cli_path, model, system_prompt = key
+        client = ClaudeSDKClient(_options(system_prompt, model, cli_path))
+        try:
+            await client.connect()
+            if prime:
+                await _ask(client, _PRIME_PROMPT)
+                await _ask(client, "/clear")
+        except BaseException:
+            await _close(client)
+            raise
+        return client
+
+    async def _recycle(self, client: ClaudeSDKClient) -> ClaudeSDKClient:
+        try:
+            await _ask(client, "/clear")
+        except BaseException:
+            await _close(client)
+            raise
+        return client
+
+    async def _take(self, key: _Key) -> Optional[ClaudeSDKClient]:
+        """The idle client for `key`, or None if there is none or it failed."""
+        ready = self._idle.pop(key, None)
+        if ready is None:
+            return None
+        try:
+            # shield: a cancelled call must not kill the warm process it waited on.
+            return await asyncio.shield(ready)
+        except asyncio.CancelledError:
+            if not ready.done():
+                self._park(key, ready)
+            raise
+        except Exception as e:
+            logger.info(f"warm claude process unusable, starting a new one: {e}")
+            return None
+
+    async def run(self, key: _Key, prompt: str, keep: bool = True) -> str:
+        client = await self._take(key) if keep else None
+        reused = client is not None
+        if client is None:
+            # Cold path: priming here would only delay this call.
+            client = await self._start(key, prime=False)
+        try:
+            text = await _ask(client, prompt)
+        except asyncio.CancelledError:
+            # Mid-reply: the process can't be cleanly reused - kill it, warm another.
+            self._loop.create_task(_close(client))
+            if keep:
+                self._prewarm(key)
+            raise
+        except Exception as e:
+            self._loop.create_task(_close(client))
+            # A warm process that died while idle fails at the transport, not with
+            # an error result: retry once on a fresh one.
+            if reused and not isinstance(e, (ResultError, ClaudeLocalError)):
+                logger.info(f"warm claude process failed ({e}), retrying on a new one")
+                return await self.run(key, prompt, keep=False)
+            raise
+        if keep:
+            self._park(key, self._loop.create_task(self._recycle(client)))
+        else:
+            self._loop.create_task(_close(client))
+        return text
+
+    def close(self, timeout: float = 3.0) -> None:
+        """Terminate every idle process. Needed at app shutdown, which hard-exits
+        (`os._exit`) without running atexit, where the SDK would kill its children."""
+
+        async def close_all() -> str:
+            idle = list(self._idle.values())
+            self._idle.clear()
+            for ready in idle:
+                ready.cancel()
+            for ready in idle:
+                try:
+                    await _close(await ready)
+                except BaseException:
+                    pass
+            return ""
+
+        try:
+            self.submit(close_all()).result(timeout)
+        except Exception as e:
+            logger.debug(f"closing idle claude processes failed: {e}")
+
+
+_pool: Optional[_Pool] = None
+_pool_lock = threading.Lock()
+
+
+def _get_pool() -> _Pool:
+    global _pool
+    with _pool_lock:
+        if _pool is None:
+            _pool = _Pool()
+        return _pool
+
+
+def _key(system_prompt: str, model: str) -> _Key:
+    cli_path = find_claude_cli()
+    if cli_path is None:
+        raise ClaudeLocalError("claude.exe was not found on PATH or in ~/.local/bin", "not_found")
+    return (cli_path, model.strip(), system_prompt)
+
+
+def prewarm(system_prompt: str, model: str) -> None:
+    """Start a process for this system prompt and model in the background, so the
+    first call with them is already warm. No-op if Claude Code isn't installed."""
+    try:
+        _get_pool().prewarm(_key(system_prompt, model))
+    except ClaudeLocalError:
+        pass
+
+
+def shutdown() -> None:
+    if _pool is not None:
+        _pool.close()
 
 
 def complete(
@@ -140,37 +334,26 @@ def complete(
     prompt: str,
     model: str,
     cancel: Optional[CancelToken] = None,
+    keep: bool = True,
 ) -> str:
     """Run one prompt through the local `claude` binary and return its reply text.
 
-    Blocking: runs the SDK's async client on a private event loop in the calling
-    (worker) thread. Raises `Cancelled` if `cancel` fires mid-call - cancelling the
-    task closes the SDK's transport, which terminates the CLI process. The Runner
-    also cancels and awaits anything left over before closing its loop, so no SDK
-    cleanup is ever left to run against a closed loop.
+    Blocking: the call runs on the pool's event loop while the calling (worker)
+    thread waits. Raises `Cancelled` if `cancel` fires mid-call - that cancels the
+    task, and the process it was using is terminated. `keep=False` uses a one-off
+    process that is neither taken from nor returned to the pool.
     """
-    cli_path = find_claude_cli()
-    if cli_path is None:
-        raise ClaudeLocalError("claude.exe was not found on PATH or in ~/.local/bin", "not_found")
-
-    options = _options(system_prompt, model, cli_path)
+    pool = _get_pool()
+    future = pool.submit(pool.run(_key(system_prompt, model), prompt, keep))
     try:
-        with asyncio.Runner() as runner:
-            loop = runner.get_loop()
-            task = loop.create_task(_complete(prompt, options))
-            if cancel is not None:
+        if cancel is not None:
 
-                def close() -> None:
-                    if not loop.is_closed():
-                        loop.call_soon_threadsafe(task.cancel)
+            def close() -> None:
+                future.cancel()
 
-                cancel.attach(close)
-            try:
-                result = runner.run(_wait(task))
-            finally:
-                if cancel is not None:
-                    cancel.detach()
-    except asyncio.CancelledError as e:
+            cancel.attach(close)
+        result = future.result()
+    except (concurrent.futures.CancelledError, asyncio.CancelledError) as e:
         raise Cancelled() from e
     except CLINotFoundError as e:
         raise ClaudeLocalError(str(e), "not_found") from e
@@ -178,6 +361,9 @@ def complete(
         raise _error_from_result(e) from e
     except ClaudeSDKError as e:
         raise ClaudeLocalError(str(e)) from e
+    finally:
+        if cancel is not None:
+            cancel.detach()
 
     if cancel is not None and cancel.cancelled:
         raise Cancelled()
@@ -185,9 +371,10 @@ def complete(
 
 
 def check_connection(model: str) -> tuple[bool, str]:
-    """Probe the binary and its login with a minimal prompt."""
+    """Probe the binary and its login with a minimal prompt, on a one-off process
+    so the probe's system prompt doesn't take a slot in the warm pool."""
     try:
-        complete("Reply with exactly: OK", "ping", model)
+        complete("Reply with exactly: OK", "ping", model, keep=False)
         return True, f"Connection OK ({find_claude_cli()})"
     except ClaudeLocalError as e:
         logger.warning(f"Local Claude check failed: {e}")

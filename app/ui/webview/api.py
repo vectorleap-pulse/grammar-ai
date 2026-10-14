@@ -38,7 +38,15 @@ from app.core import single_instance, updater
 from app.core.autorun import configure_autorun
 from app.core.focus import PasteOutcome, bring_to_foreground, restore_focus_and_paste
 from app.core.hotkey import MOD_ALT, MOD_CONTROL, HotkeyManager
-from app.core.llm import Cancelled, CancelToken, check_connection, polish_text, translate_text
+from app.core.llm import (
+    Cancelled,
+    CancelToken,
+    check_connection,
+    polish_text,
+    prewarm,
+    translate_text,
+)
+from app.core.llm import shutdown as shutdown_llm
 from app.db.database import (
     clear_history,
     get_history_count,
@@ -162,6 +170,7 @@ class Api:
         self._polish_hotkey.enable()
         self._translate_hotkey.enable()
         threading.Thread(target=self._poll_show_signal, daemon=True).start()
+        self._prewarm_llm()
 
         if self._update_check_thread is not None and self._update_check_thread.is_alive():
             self._update_check_stop.set()
@@ -176,6 +185,19 @@ class Api:
         self._polish_hotkey.disable()
         self._translate_hotkey.disable()
         self._update_check_stop.set()
+        shutdown_llm()
+
+    def _prewarm_llm(self) -> None:
+        """Warm local Claude's processes for the current settings (see llm.prewarm).
+        On a thread: the first call imports the Claude Agent SDK, which takes a moment.
+        """
+        config = self._config
+        lang_label = load_translate_language()
+        threading.Thread(
+            target=prewarm,
+            args=(config, OUTPUT_LANGUAGES.get(lang_label, lang_label), load_human_written()),
+            daemon=True,
+        ).start()
 
     @property
     def is_restarting(self) -> bool:
@@ -441,6 +463,7 @@ class Api:
         ui_lang = UI_LANGUAGES.get(payload.get("uiLanguage", ""), "en")
         save_ui_language(ui_lang)
 
+        self._prewarm_llm()
         logger.info("Settings saved and applied")
         return {"ok": True, "restartRequired": ui_lang != prev_ui_lang}
 
