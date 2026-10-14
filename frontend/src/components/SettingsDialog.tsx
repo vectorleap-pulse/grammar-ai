@@ -168,10 +168,7 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
                   <Select value={claudeModel} onValueChange={(v) => v !== null && setClaudeModel(v)}>
                     <SelectTrigger size="sm" className="w-full">
                       <SelectValue>
-                        {(value: string | null) => {
-                          const m = boot.claudeModels.find((c) => c.value === value);
-                          return m && `${m.label} - ${m.description}`;
-                        }}
+                        {(value: string | null) => boot.claudeModels.find((c) => c.value === value)?.label}
                       </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
