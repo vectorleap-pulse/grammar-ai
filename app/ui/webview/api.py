@@ -21,8 +21,6 @@ from openai import APIConnectionError
 
 from app.config import (
     APP_NAME,
-    CLAUDE_MODELS,
-    DEFAULT_CLAUDE_MODEL,
     DEFAULT_TYPING_SPEED,
     GOALS,
     GOALS_PRESET_DEFAULT,
@@ -76,7 +74,7 @@ from app.db.database import (
     save_ui_language,
 )
 from app.i18n import Msg, goal_description, goal_name, t, tone_name
-from app.schemas.models import AppConfig, Goal, Tone
+from app.schemas.models import AppConfig, AuthMethod, ClaudeErrorKind, ClaudeModel, Goal, Tone
 
 try:
     import pyperclip
@@ -91,9 +89,9 @@ _TYPING_SPEED_LABELS = {
 }
 
 _CLAUDE_MODEL_DESCRIPTIONS = {
-    "haiku": Msg.CLAUDE_MODEL_HAIKU,
-    "sonnet": Msg.CLAUDE_MODEL_SONNET,
-    "opus": Msg.CLAUDE_MODEL_OPUS,
+    ClaudeModel.HAIKU: Msg.CLAUDE_MODEL_HAIKU,
+    ClaudeModel.SONNET: Msg.CLAUDE_MODEL_SONNET,
+    ClaudeModel.OPUS: Msg.CLAUDE_MODEL_OPUS,
 }
 
 # How long a hotkey capture waits for the page to finish loading before giving up.
@@ -110,12 +108,12 @@ def _describe_llm_error(exc: Exception) -> str:
     status = getattr(exc, "status_code", None)
     # Local Claude errors carry a `kind` (see claude_local.ClaudeLocalError) - read
     # off the instance so this module never has to import the SDK.
-    kind = getattr(exc, "kind", "")
+    kind = getattr(exc, "kind", None)
     if isinstance(exc, json.JSONDecodeError):
         return t(Msg.ERR_BAD_RESPONSE)
-    if kind == "not_found":
+    if kind == ClaudeErrorKind.NOT_FOUND:
         summary = t(Msg.ERR_CLAUDE_NOT_FOUND)
-    elif kind == "auth":
+    elif kind == ClaudeErrorKind.AUTH:
         summary = t(Msg.ERR_CLAUDE_AUTH)
     elif status in (401, 403):
         summary = t(Msg.ERR_AUTH)
@@ -411,11 +409,11 @@ class Api:
             "typingSpeed": load_typing_speed(),
             "claudeModels": [
                 {
-                    "value": model,
-                    "label": model.capitalize(),
+                    "value": model.value,
+                    "label": model.value.capitalize(),
                     "description": t(_CLAUDE_MODEL_DESCRIPTIONS[model]),
                 }
-                for model in CLAUDE_MODELS
+                for model in ClaudeModel
             ],
             "typingSpeeds": [
                 {"value": speed, "label": t(_TYPING_SPEED_LABELS[speed])} for speed in TYPING_SPEEDS
@@ -431,15 +429,12 @@ class Api:
     def _config_from_payload(payload: dict) -> AppConfig:
         label = (payload.get("outputLanguage") or "").strip()
         output_language = OUTPUT_LANGUAGES.get(label, label) or "English"
-        claude_model = payload.get("claudeModel")
         return AppConfig(
-            auth_method="claude_local"
-            if payload.get("authMethod") == "claude_local"
-            else "api_key",
+            auth_method=AuthMethod.parse(payload.get("authMethod")),
             base_url=(payload.get("baseUrl") or "").strip(),
             model=(payload.get("model") or "").strip(),
             api_key=(payload.get("apiKey") or "").strip(),
-            claude_model=claude_model if claude_model in CLAUDE_MODELS else DEFAULT_CLAUDE_MODEL,
+            claude_model=ClaudeModel.parse(payload.get("claudeModel")),
             output_language=output_language,
             context=(payload.get("context") or "").strip(),
         )
@@ -450,9 +445,9 @@ class Api:
         except Exception as e:
             return {"ok": False, "error": str(e)}
 
-        if config.auth_method == "api_key" and not config.api_key:
+        if config.missing_api_key:
             return {"ok": False, "error": t(Msg.API_KEY_REQUIRED)}
-        if config.auth_method == "api_key" and not config.model:
+        if config.auth_method == AuthMethod.API_KEY and not config.model:
             return {"ok": False, "error": t(Msg.MODEL_REQUIRED)}
 
         goal_values = payload.get("goals") or []

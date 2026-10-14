@@ -31,16 +31,21 @@ from claude_agent_sdk._internal.transport import subprocess_cli
 from loguru import logger
 
 from app.core.llm import Cancelled, CancelToken
+from app.schemas.models import ClaudeErrorKind, ClaudeModel
 
 
 class ClaudeLocalError(Exception):
-    """A local Claude call that failed. `kind` is "not_found" (no usable `claude`
-    binary), "auth" (the CLI is not signed in or its login was rejected) or "" for
-    anything else. `status_code` mirrors the failing API call's HTTP status when the
+    """A local Claude call that failed. `kind` says what went wrong when it is a
+    known case, else None. `status_code` mirrors the failing API call's HTTP status when the
     CLI reported one, so the generic rate-limit/not-found mapping applies too.
     """
 
-    def __init__(self, message: str, kind: str = "", status_code: Optional[int] = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        kind: Optional[ClaudeErrorKind] = None,
+        status_code: Optional[int] = None,
+    ) -> None:
         super().__init__(message)
         self.kind = kind
         self.status_code = status_code
@@ -91,13 +96,13 @@ def find_claude_cli() -> Optional[str]:
     return str(default) if default.is_file() else None
 
 
-def _options(system_prompt: str, model: str, cli_path: str) -> ClaudeAgentOptions:
+def _options(system_prompt: str, model: ClaudeModel, cli_path: str) -> ClaudeAgentOptions:
     # A bare completion, one turn per request: no tools, no user/project settings, CLAUDE.md
     # or MCP servers, and a scratch working directory - the model only rewrites text.
     return ClaudeAgentOptions(
         cli_path=cli_path,
         system_prompt=system_prompt,
-        model=model.strip() or None,
+        model=model.value,
         tools=[],
         max_turns=1,
         setting_sources=[],
@@ -118,7 +123,7 @@ def _error_from_result(message: ResultMessage | ResultError) -> ClaudeLocalError
     status = message.api_error_status
     lowered = text.lower()
     auth = status in (401, 403) or "login" in lowered or "log in" in lowered
-    return ClaudeLocalError(text, "auth" if auth else "", status)
+    return ClaudeLocalError(text, ClaudeErrorKind.AUTH if auth else None, status)
 
 
 async def _ask(client: ClaudeSDKClient, prompt: str) -> str:
@@ -144,7 +149,7 @@ async def _close(client: ClaudeSDKClient) -> None:
 
 # (cli_path, model, system_prompt): a warm process is only reusable for the exact
 # options it was started with.
-_Key = tuple[str, str, str]
+_Key = tuple[str, ClaudeModel, str]
 
 # Idle processes kept warm - one each for Polish's and Translate's system prompt.
 # Each holds a few hundred MB, so a third key evicts the least recently used.
@@ -317,14 +322,16 @@ def _get_pool() -> _Pool:
         return _pool
 
 
-def _key(system_prompt: str, model: str) -> _Key:
+def _key(system_prompt: str, model: ClaudeModel) -> _Key:
     cli_path = find_claude_cli()
     if cli_path is None:
-        raise ClaudeLocalError("claude.exe was not found on PATH or in ~/.local/bin", "not_found")
-    return (cli_path, model.strip(), system_prompt)
+        raise ClaudeLocalError(
+            "claude.exe was not found on PATH or in ~/.local/bin", ClaudeErrorKind.NOT_FOUND
+        )
+    return (cli_path, model, system_prompt)
 
 
-def prewarm(system_prompt: str, model: str) -> None:
+def prewarm(system_prompt: str, model: ClaudeModel) -> None:
     """Start a process for this system prompt and model in the background, so the
     first call with them is already warm. No-op if Claude Code isn't installed."""
     try:
@@ -341,7 +348,7 @@ def shutdown() -> None:
 def complete(
     system_prompt: str,
     prompt: str,
-    model: str,
+    model: ClaudeModel,
     cancel: Optional[CancelToken] = None,
     keep: bool = True,
 ) -> str:
@@ -365,7 +372,7 @@ def complete(
     except (concurrent.futures.CancelledError, asyncio.CancelledError) as e:
         raise Cancelled() from e
     except CLINotFoundError as e:
-        raise ClaudeLocalError(str(e), "not_found") from e
+        raise ClaudeLocalError(str(e), ClaudeErrorKind.NOT_FOUND) from e
     except ResultError as e:
         raise _error_from_result(e) from e
     except ClaudeSDKError as e:
@@ -379,7 +386,7 @@ def complete(
     return result
 
 
-def check_connection(model: str) -> tuple[bool, str]:
+def check_connection(model: ClaudeModel) -> tuple[bool, str]:
     """Probe the binary and its login with a minimal prompt, on a one-off process
     so the probe's system prompt doesn't take a slot in the warm pool."""
     try:

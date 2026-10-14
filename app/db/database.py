@@ -4,8 +4,8 @@ from datetime import datetime, timezone
 
 from loguru import logger
 
-from app.config import DB_PATH, DEFAULT_CLAUDE_MODEL, HISTORY_MAX_ENTRIES
-from app.schemas.models import AppConfig, Goal, HistoryEntry, Tone
+from app.config import DB_PATH, HISTORY_MAX_ENTRIES
+from app.schemas.models import AppConfig, AuthMethod, ClaudeModel, Goal, HistoryEntry, Tone
 
 
 def _connect() -> sqlite3.Connection:
@@ -43,13 +43,12 @@ def load_config() -> AppConfig:
     with _connect() as conn:
         rows = conn.execute("SELECT key, value FROM settings").fetchall()
     data = {row["key"]: row["value"] for row in rows}
-    auth_method = data.get("auth_method")
     return AppConfig(
-        auth_method=auth_method if auth_method in ("api_key", "claude_local") else "api_key",
+        auth_method=AuthMethod.parse(data.get("auth_method")),
         base_url=data.get("base_url", "https://api.openai.com/v1"),
         model=data.get("model", "gpt-4o-mini"),
         api_key=data.get("api_key", ""),
-        claude_model=data.get("claude_model", DEFAULT_CLAUDE_MODEL),
+        claude_model=ClaudeModel.parse(data.get("claude_model")),
         output_language=data.get("output_language", "English"),
         context=data.get("context", ""),
     )

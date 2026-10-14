@@ -8,7 +8,7 @@ from loguru import logger
 from openai import OpenAI, OpenAIError
 
 from app.config import GOALS as ALL_GOALS
-from app.schemas.models import AppConfig, Goal, PolishedText, Tone
+from app.schemas.models import AppConfig, AuthMethod, Goal, PolishedText, Tone
 
 
 class Cancelled(Exception):
@@ -437,7 +437,7 @@ def prewarm(config: AppConfig, translate_language: str, human_written: bool) -> 
     prompts). For the API key method it instead closes any processes left warm from
     an earlier local Claude setting.
     """
-    if config.auth_method != "claude_local":
+    if config.auth_method != AuthMethod.CLAUDE_LOCAL:
         shutdown()
         return
     from app.core import claude_local
@@ -471,7 +471,7 @@ def polish_text(
     user_prompt = _format_batch_request(
         text, tone, active_goals, config.output_language, human_written
     )
-    if config.auth_method == "claude_local":
+    if config.auth_method == AuthMethod.CLAUDE_LOCAL:
         from app.core import claude_local
 
         content = _json_object_text(
@@ -525,7 +525,7 @@ def translate_text(
     """Translate `text`. Raises `Cancelled` if `cancel` fires mid-call."""
     system = _translate_system_prompt(target_language, human_written)
     user_prompt = f"<input_text>\n{text}\n</input_text>"
-    if config.auth_method == "claude_local":
+    if config.auth_method == AuthMethod.CLAUDE_LOCAL:
         from app.core import claude_local
 
         translated = claude_local.complete(system, user_prompt, config.claude_model, cancel).strip()
@@ -549,7 +549,7 @@ def translate_text(
 
 
 def check_connection(config: AppConfig) -> tuple[bool, str]:
-    if config.auth_method == "claude_local":
+    if config.auth_method == AuthMethod.CLAUDE_LOCAL:
         from app.core import claude_local
 
         return claude_local.check_connection(config.claude_model)
