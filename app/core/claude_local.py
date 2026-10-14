@@ -102,7 +102,9 @@ def _options(system_prompt: str, model: str, cli_path: str) -> ClaudeAgentOption
         max_turns=1,
         setting_sources=[],
         strict_mcp_config=True,
+        # Sentence polishing needs no reasoning: thinking off, lowest effort.
         thinking={"type": "disabled"},
+        effort="low",
         cwd=tempfile.gettempdir(),
         # The windowed build has no stderr; keep the CLI's diagnostics in the app log.
         stderr=lambda line: logger.debug(f"claude: {line.rstrip()}"),
