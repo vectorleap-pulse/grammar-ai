@@ -98,13 +98,9 @@ _CLAUDE_MODEL_DESCRIPTIONS = {
 _PAGE_READY_TIMEOUT_SECONDS = 15.0
 
 
-def _describe_llm_error(exc: Exception) -> str:
-    """Error text for the page: what went wrong and what to do about it, in the UI
-    language, followed by the provider's own message when there is one.
-
-    `str(exc)` alone is the SDK's debugging form (`Error code: 401 - {'error': ...}`)
-    or, for a reply that isn't the JSON Polish asked for, a parser position.
-    """
+def _llm_error_summary(exc: Exception) -> str:
+    """What went wrong and what to do about it, in the UI language, or "" for a
+    failure with no known cause."""
     status = getattr(exc, "status_code", None)
     # Local Claude errors carry a `kind` (see claude_local.ClaudeLocalError) - read
     # off the instance so this module never has to import the SDK.
@@ -112,19 +108,30 @@ def _describe_llm_error(exc: Exception) -> str:
     if isinstance(exc, json.JSONDecodeError):
         return t(Msg.ERR_BAD_RESPONSE)
     if kind == ClaudeErrorKind.NOT_FOUND:
-        summary = t(Msg.ERR_CLAUDE_NOT_FOUND)
-    elif kind == ClaudeErrorKind.AUTH:
-        summary = t(Msg.ERR_CLAUDE_AUTH)
-    elif status in (401, 403):
-        summary = t(Msg.ERR_AUTH)
-    elif status == 404:
-        summary = t(Msg.ERR_NOT_FOUND)
-    elif status == 429:
-        summary = t(Msg.ERR_RATE_LIMIT)
-    elif isinstance(exc, APIConnectionError):
-        summary = t(Msg.ERR_CONNECTION)
-    else:
-        summary = ""
+        return t(Msg.ERR_CLAUDE_NOT_FOUND)
+    if kind == ClaudeErrorKind.AUTH:
+        return t(Msg.ERR_CLAUDE_AUTH)
+    if status in (401, 403):
+        return t(Msg.ERR_AUTH)
+    if status == 404:
+        return t(Msg.ERR_NOT_FOUND)
+    if status == 429:
+        return t(Msg.ERR_RATE_LIMIT)
+    if isinstance(exc, APIConnectionError):
+        return t(Msg.ERR_CONNECTION)
+    return ""
+
+
+def _describe_llm_error(exc: Exception) -> str:
+    """Error text for the page: `_llm_error_summary()`, followed by the provider's
+    own message when there is one.
+
+    `str(exc)` alone is the SDK's debugging form (`Error code: 401 - {'error': ...}`)
+    or, for a reply that isn't the JSON Polish asked for, a parser position.
+    """
+    if isinstance(exc, json.JSONDecodeError):
+        return t(Msg.ERR_BAD_RESPONSE)
+    summary = _llm_error_summary(exc)
 
     body = getattr(exc, "body", None)
     detail = ""
@@ -477,8 +484,13 @@ class Api:
         return {"ok": True, "restartRequired": ui_lang != prev_ui_lang}
 
     def test_connection(self, payload: dict) -> dict:
-        ok, message = check_connection(self._config_from_payload(payload))
-        return {"ok": ok, "message": message}
+        try:
+            return {"ok": True, "message": check_connection(self._config_from_payload(payload))}
+        except Exception as e:
+            logger.warning(f"Connection test failed: {e}")
+            # The same localized cause Polish/Translate show, but one line only: the
+            # Settings status line doesn't wrap paragraphs.
+            return {"ok": False, "message": _llm_error_summary(e) or str(e)}
 
     def save_theme_setting(self, theme: str) -> dict:
         try:

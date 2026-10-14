@@ -548,15 +548,11 @@ def translate_text(
     return _strip_machine_tells(translated, target_language) if human_written else translated
 
 
-def check_connection(config: AppConfig) -> tuple[bool, str]:
+def check_connection(config: AppConfig) -> str:
+    """Probe the configured backend; returns a success message, raises on failure."""
     if config.auth_method == AuthMethod.CLAUDE_LOCAL:
         from app.core import claude_local
 
         return claude_local.check_connection(config.claude_model)
-    try:
-        _get_client(config).models.list()
-        return True, "Connection OK"
-    except OpenAIError as e:
-        return False, str(e)
-    except Exception as e:
-        return False, f"Unexpected error: {e}"
+    _get_client(config).models.list()
+    return "Connection OK"

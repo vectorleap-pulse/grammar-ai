@@ -386,14 +386,9 @@ def complete(
     return result
 
 
-def check_connection(model: ClaudeModel) -> tuple[bool, str]:
+def check_connection(model: ClaudeModel) -> str:
     """Probe the binary and its login with a minimal prompt, on a one-off process
-    so the probe's system prompt doesn't take a slot in the warm pool."""
-    try:
-        complete("Reply with exactly: OK", "ping", model, keep=False)
-        return True, f"Connection OK ({find_claude_cli()})"
-    except ClaudeLocalError as e:
-        logger.warning(f"Local Claude check failed: {e}")
-        return False, str(e)
-    except Exception as e:
-        return False, f"Unexpected error: {e}"
+    so the probe's system prompt doesn't take a slot in the warm pool. Returns a
+    success message; failures raise (see `complete`)."""
+    complete("Reply with exactly: OK", "ping", model, keep=False)
+    return f"Connection OK ({find_claude_cli()})"
