@@ -107,6 +107,11 @@ TRANSLATE_HOTKEY: str = "Ctrl+Alt+D"
 
 # Human typing ("type like a human" setting): speed name -> multiplier applied to
 # every pause in app/core/humantype.py. Normal averages about 110ms per character.
+# Local Claude models offered in Settings: Claude Code aliases, which the CLI
+# resolves to the current model of each family. Fastest first.
+CLAUDE_MODELS = ("haiku", "sonnet", "opus")
+DEFAULT_CLAUDE_MODEL = "haiku"
+
 DEFAULT_TYPING_SPEED = "normal"
 TYPING_SPEEDS: dict[str, float] = {
     "normal": 1.0,

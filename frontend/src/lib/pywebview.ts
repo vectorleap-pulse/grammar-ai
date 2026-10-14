@@ -8,6 +8,12 @@ export interface GoalInfo {
   description: string;
 }
 
+export interface ClaudeModelInfo {
+  value: string;
+  label: string;
+  description: string;
+}
+
 export interface ToneInfo {
   value: string;
   label: string;
@@ -51,6 +57,7 @@ export interface Bootstrap {
   humanWritten: boolean;
   typingSpeed: string;
   typingSpeeds: ToneInfo[];
+  claudeModels: ClaudeModelInfo[];
   theme: string | null;
   polishHotkey: string;
   translateHotkey: string;

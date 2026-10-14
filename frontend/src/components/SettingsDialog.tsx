@@ -29,7 +29,11 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
   const [baseUrl, setBaseUrl] = useState(boot.config.base_url);
   const [model, setModel] = useState(boot.config.model);
   const [apiKey, setApiKey] = useState(boot.config.api_key);
-  const [claudeModel, setClaudeModel] = useState(boot.config.claude_model);
+  const knownClaudeModel = () =>
+    boot.claudeModels.some((m) => m.value === boot.config.claude_model)
+      ? boot.config.claude_model
+      : boot.claudeModels[0]?.value || "haiku";
+  const [claudeModel, setClaudeModel] = useState(knownClaudeModel());
   const [outputLanguage, setOutputLanguage] = useState(outputLanguageLabel());
   const [translateLanguage, setTranslateLanguage] = useState(boot.translateLanguage);
   const [uiLanguage, setUiLanguage] = useState(uiLabelForCode());
@@ -49,7 +53,7 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
     setBaseUrl(boot.config.base_url);
     setModel(boot.config.model);
     setApiKey(boot.config.api_key);
-    setClaudeModel(boot.config.claude_model);
+    setClaudeModel(knownClaudeModel());
     setOutputLanguage(outputLanguageLabel());
     setTranslateLanguage(boot.translateLanguage);
     setUiLanguage(uiLabelForCode());
@@ -161,11 +165,26 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
                 </>
               ) : (
                 <Field label={boot.strings.CLAUDE_MODEL}>
-                  <Input
-                    value={claudeModel}
-                    placeholder="haiku"
-                    onChange={(e) => setClaudeModel(e.target.value)}
-                  />
+                  <Select value={claudeModel} onValueChange={(v) => v !== null && setClaudeModel(v)}>
+                    <SelectTrigger size="sm" className="w-full">
+                      <SelectValue>
+                        {(value: string | null) => {
+                          const m = boot.claudeModels.find((c) => c.value === value);
+                          return m && `${m.label} - ${m.description}`;
+                        }}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {boot.claudeModels.map((m) => (
+                        <SelectItem key={m.value} value={m.value}>
+                          <div className="flex flex-col">
+                            <span>{m.label}</span>
+                            <span className="text-xs text-muted-foreground">{m.description}</span>
+                          </div>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                   <p className="mt-1 text-xs text-muted-foreground">{boot.strings.CLAUDE_LOCAL_HINT}</p>
                 </Field>
               )}

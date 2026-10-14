@@ -77,10 +77,10 @@ class Msg(StrEnum):
     AUTH_API_KEY = "LLM API Key based"
     AUTH_CLAUDE_LOCAL = "Local Claude based"
     CLAUDE_MODEL = "Claude model:"
-    CLAUDE_LOCAL_HINT = (
-        "Uses the Claude Code CLI installed and signed in on this PC. "
-        "Model: an alias (haiku, sonnet, opus) or a full model ID."
-    )
+    CLAUDE_LOCAL_HINT = "Uses the Claude Code CLI installed and signed in on this PC."
+    CLAUDE_MODEL_HAIKU = "Fastest. Best for everyday polishing and translation."
+    CLAUDE_MODEL_SONNET = "Balanced speed and quality."
+    CLAUDE_MODEL_OPUS = "Most capable, but slowest. For nuanced or long text."
     ERR_CLAUDE_NOT_FOUND = (
         "Claude Code was not found. Install it from claude.ai/code, "
         "then run claude once in a terminal to sign in."
@@ -201,7 +201,10 @@ _TRANSLATIONS: dict[str, dict[Msg, str]] = {
         Msg.AUTH_API_KEY: "Con clave de API del LLM",
         Msg.AUTH_CLAUDE_LOCAL: "Con Claude local",
         Msg.CLAUDE_MODEL: "Modelo de Claude:",
-        Msg.CLAUDE_LOCAL_HINT: "Usa la CLI de Claude Code instalada y con sesión iniciada en este equipo. Modelo: un alias (haiku, sonnet, opus) o un ID de modelo completo.",
+        Msg.CLAUDE_LOCAL_HINT: "Usa la CLI de Claude Code instalada y con sesión iniciada en este equipo.",
+        Msg.CLAUDE_MODEL_HAIKU: "El más rápido. Ideal para pulir y traducir a diario.",
+        Msg.CLAUDE_MODEL_SONNET: "Equilibrio entre velocidad y calidad.",
+        Msg.CLAUDE_MODEL_OPUS: "El más capaz, pero el más lento. Para textos matizados o largos.",
         Msg.ERR_CLAUDE_NOT_FOUND: "No se encontró Claude Code. Instálalo desde claude.ai/code y ejecuta claude una vez en una terminal para iniciar sesión.",
         Msg.ERR_CLAUDE_AUTH: "Claude Code no tiene sesión iniciada. Ejecuta claude en una terminal e inicia sesión.",
         Msg.BASE_URL: "URL base:",
@@ -300,7 +303,10 @@ _TRANSLATIONS: dict[str, dict[Msg, str]] = {
         Msg.AUTH_API_KEY: "Par clé API du LLM",
         Msg.AUTH_CLAUDE_LOCAL: "Par Claude local",
         Msg.CLAUDE_MODEL: "Modèle Claude :",
-        Msg.CLAUDE_LOCAL_HINT: "Utilise la CLI Claude Code installée et connectée sur ce PC. Modèle : un alias (haiku, sonnet, opus) ou un identifiant de modèle complet.",
+        Msg.CLAUDE_LOCAL_HINT: "Utilise la CLI Claude Code installée et connectée sur ce PC.",
+        Msg.CLAUDE_MODEL_HAIKU: "Le plus rapide. Idéal pour la correction et la traduction au quotidien.",
+        Msg.CLAUDE_MODEL_SONNET: "Bon équilibre entre vitesse et qualité.",
+        Msg.CLAUDE_MODEL_OPUS: "Le plus performant, mais le plus lent. Pour les textes nuancés ou longs.",
         Msg.ERR_CLAUDE_NOT_FOUND: "Claude Code est introuvable. Installez-le depuis claude.ai/code, puis lancez claude une fois dans un terminal pour vous connecter.",
         Msg.ERR_CLAUDE_AUTH: "Claude Code n'est pas connecté. Lancez claude dans un terminal et connectez-vous.",
         Msg.BASE_URL: "URL de base :",
@@ -399,7 +405,10 @@ _TRANSLATIONS: dict[str, dict[Msg, str]] = {
         Msg.AUTH_API_KEY: "Mit LLM-API-Schlüssel",
         Msg.AUTH_CLAUDE_LOCAL: "Mit lokalem Claude",
         Msg.CLAUDE_MODEL: "Claude-Modell:",
-        Msg.CLAUDE_LOCAL_HINT: "Nutzt die auf diesem PC installierte und angemeldete Claude Code CLI. Modell: ein Alias (haiku, sonnet, opus) oder eine vollständige Modell-ID.",
+        Msg.CLAUDE_LOCAL_HINT: "Nutzt die auf diesem PC installierte und angemeldete Claude Code CLI.",
+        Msg.CLAUDE_MODEL_HAIKU: "Am schnellsten. Ideal für alltägliches Überarbeiten und Übersetzen.",
+        Msg.CLAUDE_MODEL_SONNET: "Ausgewogen zwischen Geschwindigkeit und Qualität.",
+        Msg.CLAUDE_MODEL_OPUS: "Am leistungsfähigsten, aber am langsamsten. Für nuancierte oder lange Texte.",
         Msg.ERR_CLAUDE_NOT_FOUND: "Claude Code wurde nicht gefunden. Installiere es über claude.ai/code und führe claude einmal in einem Terminal aus, um dich anzumelden.",
         Msg.ERR_CLAUDE_AUTH: "Claude Code ist nicht angemeldet. Führe claude in einem Terminal aus und melde dich an.",
         Msg.BASE_URL: "Basis-URL:",
@@ -498,7 +507,10 @@ _TRANSLATIONS: dict[str, dict[Msg, str]] = {
         Msg.AUTH_API_KEY: "LLM APIキー方式",
         Msg.AUTH_CLAUDE_LOCAL: "ローカルClaude方式",
         Msg.CLAUDE_MODEL: "Claudeモデル:",
-        Msg.CLAUDE_LOCAL_HINT: "このPCにインストールされ、サインイン済みのClaude Code CLIを使用します。モデル: エイリアス (haiku、sonnet、opus) または完全なモデルID。",
+        Msg.CLAUDE_LOCAL_HINT: "このPCにインストールされ、サインイン済みのClaude Code CLIを使用します。",
+        Msg.CLAUDE_MODEL_HAIKU: "最速。日常的な文章の推敲と翻訳に最適です。",
+        Msg.CLAUDE_MODEL_SONNET: "速度と品質のバランス型。",
+        Msg.CLAUDE_MODEL_OPUS: "最も高性能ですが、最も低速です。微妙なニュアンスや長文向け。",
         Msg.ERR_CLAUDE_NOT_FOUND: "Claude Codeが見つかりません。claude.ai/codeからインストールし、ターミナルでclaudeを一度実行してサインインしてください。",
         Msg.ERR_CLAUDE_AUTH: "Claude Codeにサインインしていません。ターミナルでclaudeを実行してサインインしてください。",
         Msg.BASE_URL: "ベースURL:",
@@ -597,7 +609,10 @@ _TRANSLATIONS: dict[str, dict[Msg, str]] = {
         Msg.AUTH_API_KEY: "LLM API 키 방식",
         Msg.AUTH_CLAUDE_LOCAL: "로컬 Claude 방식",
         Msg.CLAUDE_MODEL: "Claude 모델:",
-        Msg.CLAUDE_LOCAL_HINT: "이 PC에 설치되어 로그인된 Claude Code CLI를 사용합니다. 모델: 별칭(haiku, sonnet, opus) 또는 전체 모델 ID.",
+        Msg.CLAUDE_LOCAL_HINT: "이 PC에 설치되어 로그인된 Claude Code CLI를 사용합니다.",
+        Msg.CLAUDE_MODEL_HAIKU: "가장 빠름. 일상적인 다듬기와 번역에 적합합니다.",
+        Msg.CLAUDE_MODEL_SONNET: "속도와 품질의 균형.",
+        Msg.CLAUDE_MODEL_OPUS: "가장 뛰어나지만 가장 느림. 미묘하거나 긴 글에 적합합니다.",
         Msg.ERR_CLAUDE_NOT_FOUND: "Claude Code를 찾을 수 없습니다. claude.ai/code에서 설치한 뒤 터미널에서 claude를 한 번 실행해 로그인하세요.",
         Msg.ERR_CLAUDE_AUTH: "Claude Code에 로그인되어 있지 않습니다. 터미널에서 claude를 실행해 로그인하세요.",
         Msg.BASE_URL: "기본 URL:",

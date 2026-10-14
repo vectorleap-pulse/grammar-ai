@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 from loguru import logger
 
-from app.config import DB_PATH, HISTORY_MAX_ENTRIES
+from app.config import DB_PATH, DEFAULT_CLAUDE_MODEL, HISTORY_MAX_ENTRIES
 from app.schemas.models import AppConfig, Goal, HistoryEntry, Tone
 
 
@@ -49,7 +49,7 @@ def load_config() -> AppConfig:
         base_url=data.get("base_url", "https://api.openai.com/v1"),
         model=data.get("model", "gpt-4o-mini"),
         api_key=data.get("api_key", ""),
-        claude_model=data.get("claude_model", "haiku"),
+        claude_model=data.get("claude_model", DEFAULT_CLAUDE_MODEL),
         output_language=data.get("output_language", "English"),
         context=data.get("context", ""),
     )

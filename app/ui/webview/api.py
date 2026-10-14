@@ -21,6 +21,8 @@ from openai import APIConnectionError
 
 from app.config import (
     APP_NAME,
+    CLAUDE_MODELS,
+    DEFAULT_CLAUDE_MODEL,
     DEFAULT_TYPING_SPEED,
     GOALS,
     GOALS_PRESET_DEFAULT,
@@ -86,6 +88,12 @@ _TYPING_SPEED_LABELS = {
     "normal": Msg.TYPING_SPEED_NORMAL,
     "fast": Msg.TYPING_SPEED_FAST,
     "super_fast": Msg.TYPING_SPEED_SUPER_FAST,
+}
+
+_CLAUDE_MODEL_DESCRIPTIONS = {
+    "haiku": Msg.CLAUDE_MODEL_HAIKU,
+    "sonnet": Msg.CLAUDE_MODEL_SONNET,
+    "opus": Msg.CLAUDE_MODEL_OPUS,
 }
 
 # How long a hotkey capture waits for the page to finish loading before giving up.
@@ -401,6 +409,14 @@ class Api:
             "humanType": load_human_type(),
             "humanWritten": load_human_written(),
             "typingSpeed": load_typing_speed(),
+            "claudeModels": [
+                {
+                    "value": model,
+                    "label": model.capitalize(),
+                    "description": t(_CLAUDE_MODEL_DESCRIPTIONS[model]),
+                }
+                for model in CLAUDE_MODELS
+            ],
             "typingSpeeds": [
                 {"value": speed, "label": t(_TYPING_SPEED_LABELS[speed])} for speed in TYPING_SPEEDS
             ],
@@ -415,6 +431,7 @@ class Api:
     def _config_from_payload(payload: dict) -> AppConfig:
         label = (payload.get("outputLanguage") or "").strip()
         output_language = OUTPUT_LANGUAGES.get(label, label) or "English"
+        claude_model = payload.get("claudeModel")
         return AppConfig(
             auth_method="claude_local"
             if payload.get("authMethod") == "claude_local"
@@ -422,7 +439,7 @@ class Api:
             base_url=(payload.get("baseUrl") or "").strip(),
             model=(payload.get("model") or "").strip(),
             api_key=(payload.get("apiKey") or "").strip(),
-            claude_model=(payload.get("claudeModel") or "").strip(),
+            claude_model=claude_model if claude_model in CLAUDE_MODELS else DEFAULT_CLAUDE_MODEL,
             output_language=output_language,
             context=(payload.get("context") or "").strip(),
         )
@@ -433,12 +450,9 @@ class Api:
         except Exception as e:
             return {"ok": False, "error": str(e)}
 
-        if config.auth_method == "claude_local":
-            if not config.claude_model:
-                return {"ok": False, "error": t(Msg.MODEL_REQUIRED)}
-        elif not config.api_key:
+        if config.auth_method == "api_key" and not config.api_key:
             return {"ok": False, "error": t(Msg.API_KEY_REQUIRED)}
-        elif not config.model:
+        if config.auth_method == "api_key" and not config.model:
             return {"ok": False, "error": t(Msg.MODEL_REQUIRED)}
 
         goal_values = payload.get("goals") or []
