@@ -434,9 +434,11 @@ def prewarm(config: AppConfig, translate_language: str, human_written: bool) -> 
     """Local Claude only: start the Polish and Translate processes in the background
     with the system prompts the next calls will use, so neither pays the CLI's
     startup. Called at launch and after Settings are saved (which can change those
-    prompts). A no-op for the API key method.
+    prompts). For the API key method it instead closes any processes left warm from
+    an earlier local Claude setting.
     """
     if config.auth_method != "claude_local":
+        shutdown()
         return
     from app.core import claude_local
 

@@ -245,15 +245,17 @@ class _Pool:
             # shield: a cancelled call must not kill the warm process it waited on.
             return await asyncio.shield(ready)
         except asyncio.CancelledError:
-            if not ready.done():
+            # Put it back unless it failed: a process that finished starting just as
+            # the call was cancelled would otherwise never be closed.
+            if not ready.done() or (not ready.cancelled() and ready.exception() is None):
                 self._park(key, ready)
             raise
         except Exception as e:
             logger.info(f"warm claude process unusable, starting a new one: {e}")
             return None
 
-    async def run(self, key: _Key, prompt: str, keep: bool = True) -> str:
-        client = await self._take(key) if keep else None
+    async def run(self, key: _Key, prompt: str, keep: bool = True, warm: bool = True) -> str:
+        client = await self._take(key) if keep and warm else None
         reused = client is not None
         if client is None:
             # Cold path: priming here would only delay this call.
@@ -272,7 +274,7 @@ class _Pool:
             # an error result: retry once on a fresh one.
             if reused and not isinstance(e, (ResultError, ClaudeLocalError)):
                 logger.info(f"warm claude process failed ({e}), retrying on a new one")
-                return await self.run(key, prompt, keep=False)
+                return await self.run(key, prompt, keep, warm=False)
             raise
         if keep:
             self._park(key, self._loop.create_task(self._recycle(client)))
@@ -281,8 +283,9 @@ class _Pool:
         return text
 
     def close(self, timeout: float = 3.0) -> None:
-        """Terminate every idle process. Needed at app shutdown, which hard-exits
-        (`os._exit`) without running atexit, where the SDK would kill its children."""
+        """Terminate every idle process; the pool stays usable. Needed at app
+        shutdown, which hard-exits (`os._exit`) without running atexit, where the SDK
+        would kill its children, and when Settings switch to the API key method."""
 
         async def close_all() -> str:
             idle = list(self._idle.values())
