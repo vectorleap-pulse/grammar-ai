@@ -71,6 +71,9 @@ def build_exe(debug: bool = False) -> int:
         "--collect-all=openai",
         "--collect-all=httpx",
         "--collect-all=pystray",
+        # Local Claude backend: modules only. Not --collect-all, which would also ship
+        # the ~250 MB CLI bundled in the wheel - the app drives the user's own claude.exe.
+        "--collect-submodules=claude_agent_sdk",
         "--exclude-module=openai.helpers",
     ]
 

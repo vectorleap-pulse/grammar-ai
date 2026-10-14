@@ -186,6 +186,26 @@ table (all `Msg` members) once at load, and components render from that dict via
   `_human_written_rules()` to the system prompt of both (kept short: it rides on every
   request) and runs results through `_strip_machine_tells()`, which removes the punctuation
   tells models emit despite the instruction (curly quotes, dashes, semicolons).
+  Settings offers two LLM authentication methods (`AppConfig.auth_method`): "LLM API Key
+  based" (`api_key`, the OpenAI-compatible client above, the default) and "Local Claude based"
+  (`claude_local`), which `polish_text()`/`translate_text()`/`check_connection()` route to
+  `claude_local.py` instead. That module is imported lazily, so the SDK only loads once the
+  method is chosen.
+- `claude_local.py` - the "Local Claude based" backend: runs the same prompts through the
+  Claude Agent SDK (`claude-agent-sdk`), driving the user's own installed and signed-in
+  `claude.exe` (found on PATH or at `~/.local/bin/claude.exe`), never the CLI bundled inside the
+  SDK wheel. The app stores no key for it; the CLI's own login is used. Each call is a bare
+  single turn: `tools=[]`, `setting_sources=[]`, strict MCP config, thinking off, temp-dir cwd.
+  The async SDK runs on a private `asyncio.Runner` in the worker thread; cancelling the
+  `CancelToken` cancels that task, which terminates the CLI process. The SDK passes no creation
+  flags when it spawns the CLI, which from the windowed build would open a console window per
+  call, so the module routes the SDK transport's `anyio.open_process` through a shim adding
+  `CREATE_NO_WINDOW`. There is no `response_format`, so Polish's JSON is cut out of the reply
+  (`_json_object_text()`) and parsed with `strict=False` (Claude writes raw line breaks inside
+  JSON strings). Failures raise `ClaudeLocalError` with a `kind` ("not_found"/"auth") that
+  `_describe_llm_error()` maps to its own localized messages. `build.py` collects only the
+  SDK's submodules (`--collect-submodules`, not `--collect-all`) so the ~250 MB bundled CLI
+  stays out of the build.
 
 **Important**: both hotkeys' capture (`app/core/hotkey.py`) and Polish's paste-back (`app/core/focus.py`)
 use the clipboard-blank/simulate-keys/poll/restore pattern, trading the same AV-heuristic risk
@@ -203,7 +223,7 @@ in the codebase uses the `uiautomation` package any more, and it has been droppe
 user-initiated pattern distinct from the programmatic capture/paste-back loops above.
 
 **`app/db/database.py`** — SQLite at `~/.grammar-ai/data.db` (see `app/config.py` for paths).
-Stores settings (including the API key, in plaintext) and Polish history (capped at
+Stores settings (including the API key, in plaintext, and the chosen LLM auth method) and Polish history (capped at
 `HISTORY_MAX_ENTRIES`, currently 1000); Translate results are not persisted.
 
 **`app/i18n.py`** — UI string table for en/es/fr/de/ja/ko, independent of the Polish output
