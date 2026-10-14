@@ -196,8 +196,22 @@ table (all `Msg` members) once at load, and components render from that dict via
   `claude.exe` (found on PATH or at `~/.local/bin/claude.exe`), never the CLI bundled inside the
   SDK wheel. The app stores no key for it; the CLI's own login is used. Each call is a bare
   single turn: `tools=[]`, `setting_sources=[]`, strict MCP config, thinking off, temp-dir cwd.
-  The async SDK runs on a private `asyncio.Runner` in the worker thread; cancelling the
-  `CancelToken` cancels that task, which terminates the CLI process. The SDK passes no creation
+  The model is picked from a fixed dropdown (`CLAUDE_MODELS` in `app/config.py`: the `haiku` /
+  `sonnet` / `opus` aliases, which the CLI resolves to each family's current model).
+  Spawning `claude.exe` per call cost ~2s of startup plus ~1s of first-request overhead, so
+  `_Pool` keeps processes running: one per (CLI path, model, system prompt), at most 2 idle
+  (Polish and Translate), started and primed with one tiny real request (measured: a
+  `/clear`-only prime leaves the first real request ~1s slower) by `llm.prewarm()` at launch
+  and after Settings are saved. After every call the process is `/clear`ed in the background
+  before going idle again: the CLI keeps conversation history per process, and the SDK's
+  `session_id` does not separate it. The pool lives on its own event loop in a daemon thread
+  (an SDK client is bound to the loop it connected on); callers block on a
+  `run_coroutine_threadsafe` future, and cancelling the `CancelToken` cancels that future,
+  killing the process it was using (a fresh one is prewarmed in its place). A warm process
+  that died while idle is retried once on a cold one. `Api.shutdown()` closes the idle
+  processes via `llm.shutdown()`, since the app's `os._exit()` skips the SDK's own atexit
+  cleanup. Test Connection uses a one-off process so its probe prompt doesn't take a pool
+  slot. The SDK passes no creation
   flags when it spawns the CLI, which from the windowed build would open a console window per
   call, so the module routes the SDK transport's `anyio.open_process` through a shim adding
   `CREATE_NO_WINDOW`. There is no `response_format`, so Polish's JSON is cut out of the reply
