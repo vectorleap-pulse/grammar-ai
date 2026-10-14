@@ -92,9 +92,16 @@ def _describe_llm_error(exc: Exception) -> str:
     or, for a reply that isn't the JSON Polish asked for, a parser position.
     """
     status = getattr(exc, "status_code", None)
+    # Local Claude errors carry a `kind` (see claude_local.ClaudeLocalError) - read
+    # off the instance so this module never has to import the SDK.
+    kind = getattr(exc, "kind", "")
     if isinstance(exc, json.JSONDecodeError):
         return t(Msg.ERR_BAD_RESPONSE)
-    if status in (401, 403):
+    if kind == "not_found":
+        summary = t(Msg.ERR_CLAUDE_NOT_FOUND)
+    elif kind == "auth":
+        summary = t(Msg.ERR_CLAUDE_AUTH)
+    elif status in (401, 403):
         summary = t(Msg.ERR_AUTH)
     elif status == 404:
         summary = t(Msg.ERR_NOT_FOUND)
@@ -382,23 +389,34 @@ class Api:
 
     # ------------------------------------------------------------------ settings
 
+    @staticmethod
+    def _config_from_payload(payload: dict) -> AppConfig:
+        label = (payload.get("outputLanguage") or "").strip()
+        output_language = OUTPUT_LANGUAGES.get(label, label) or "English"
+        return AppConfig(
+            auth_method="claude_local"
+            if payload.get("authMethod") == "claude_local"
+            else "api_key",
+            base_url=(payload.get("baseUrl") or "").strip(),
+            model=(payload.get("model") or "").strip(),
+            api_key=(payload.get("apiKey") or "").strip(),
+            claude_model=(payload.get("claudeModel") or "").strip(),
+            output_language=output_language,
+            context=(payload.get("context") or "").strip(),
+        )
+
     def save_settings(self, payload: dict) -> dict:
         try:
-            label = (payload.get("outputLanguage") or "").strip()
-            output_language = OUTPUT_LANGUAGES.get(label, label) or "English"
-            config = AppConfig(
-                base_url=(payload.get("baseUrl") or "").strip(),
-                model=(payload.get("model") or "").strip(),
-                api_key=(payload.get("apiKey") or "").strip(),
-                output_language=output_language,
-                context=(payload.get("context") or "").strip(),
-            )
+            config = self._config_from_payload(payload)
         except Exception as e:
             return {"ok": False, "error": str(e)}
 
-        if not config.api_key:
+        if config.auth_method == "claude_local":
+            if not config.claude_model:
+                return {"ok": False, "error": t(Msg.MODEL_REQUIRED)}
+        elif not config.api_key:
             return {"ok": False, "error": t(Msg.API_KEY_REQUIRED)}
-        if not config.model:
+        elif not config.model:
             return {"ok": False, "error": t(Msg.MODEL_REQUIRED)}
 
         goal_values = payload.get("goals") or []
@@ -427,15 +445,7 @@ class Api:
         return {"ok": True, "restartRequired": ui_lang != prev_ui_lang}
 
     def test_connection(self, payload: dict) -> dict:
-        label = (payload.get("outputLanguage") or "").strip()
-        output_language = OUTPUT_LANGUAGES.get(label, label) or "English"
-        config = AppConfig(
-            base_url=(payload.get("baseUrl") or "").strip(),
-            model=(payload.get("model") or "").strip(),
-            api_key=(payload.get("apiKey") or "").strip(),
-            output_language=output_language,
-        )
-        ok, message = check_connection(config)
+        ok, message = check_connection(self._config_from_payload(payload))
         return {"ok": ok, "message": message}
 
     def save_theme_setting(self, theme: str) -> dict:
@@ -532,7 +542,7 @@ class Api:
     def polish(self, text: str, tone_value: str) -> dict:
         if not text.strip():
             return {"ok": False, "error": "empty"}
-        if not self._config.api_key:
+        if self._config.missing_api_key:
             return {"ok": False, "error": "no_api_key"}
 
         try:
@@ -623,7 +633,7 @@ class Api:
         if not text.strip():
             return {"ok": False, "error": "empty"}
         config = load_config()
-        if not config.api_key:
+        if config.missing_api_key:
             return {"ok": False, "error": "no_api_key"}
 
         lang_label = load_translate_language()

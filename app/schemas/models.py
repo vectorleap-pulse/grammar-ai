@@ -44,6 +44,11 @@ class AppConfig(BaseModel):
     output_language: str = "English"
     context: str = ""
 
+    @property
+    def missing_api_key(self) -> bool:
+        """True when the chosen method needs an API key and none is set."""
+        return self.auth_method == "api_key" and not self.api_key
+
 
 class PolishedText(BaseModel):
     tone: Tone

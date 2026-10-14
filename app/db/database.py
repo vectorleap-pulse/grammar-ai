@@ -43,10 +43,13 @@ def load_config() -> AppConfig:
     with _connect() as conn:
         rows = conn.execute("SELECT key, value FROM settings").fetchall()
     data = {row["key"]: row["value"] for row in rows}
+    auth_method = data.get("auth_method")
     return AppConfig(
+        auth_method=auth_method if auth_method in ("api_key", "claude_local") else "api_key",
         base_url=data.get("base_url", "https://api.openai.com/v1"),
         model=data.get("model", "gpt-4o-mini"),
         api_key=data.get("api_key", ""),
+        claude_model=data.get("claude_model", "haiku"),
         output_language=data.get("output_language", "English"),
         context=data.get("context", ""),
     )
