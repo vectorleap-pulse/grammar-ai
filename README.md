@@ -121,7 +121,13 @@ _Switch the interface language independently of the Polish and Translate languag
 
 ## Configuration
 
-Grammar AI supports any LLM provider that is OpenAI-compatible, including OpenAI, Anthropic, Google, and more.
+Settings offers two **LLM authentication** methods:
+
+- **LLM API Key based** (the default): any OpenAI-compatible provider, including OpenAI,
+  Anthropic, Google, and more. Enter a base URL, model, and API key.
+- **Local Claude based**: uses the [Claude Code](https://claude.ai/code) CLI already installed
+  and signed in on your PC, with your own Claude subscription or login. No API key is stored in
+  Grammar AI.
 
 ### Example Configuration ([Groq](https://groq.com/) Free Tier)
 
@@ -139,6 +145,21 @@ To configure:
 
 1. Launch the application.
 2. Open Settings and enter your API configuration.
+
+### Local Claude
+
+1. Install Claude Code from [claude.ai/code](https://claude.ai/code) (the native installer, which
+   puts `claude.exe` in `~/.local/bin`, or any install whose `claude.exe` is on your PATH).
+2. Run `claude` once in a terminal and sign in.
+3. In Settings, set **LLM authentication** to **Local Claude based** and pick a **Claude model**:
+   - **Haiku** (default): fastest, best for everyday polishing and translation.
+   - **Sonnet**: balanced speed and quality.
+   - **Opus**: most capable, but slowest. For nuanced or long text.
+4. Click **Test Connection** to check that Claude Code is found and signed in.
+
+Grammar AI keeps up to two Claude Code processes running in the background (one for Polish, one
+for Translate) so each request skips the CLI's startup time. They are closed when you quit, or
+when you switch back to the API key method.
 
 ### Human-like options
 
@@ -190,6 +211,7 @@ To build a standalone executable:
 - `pywebview` (embedded WebView2) hosting a React + TypeScript UI, built with Vite, Tailwind v4,
   and shadcn components
 - `openai`-compatible AI integration
+- `claude-agent-sdk` for the Local Claude method (drives your installed `claude.exe`)
 - `pyautogui` and `pyperclip` for global hotkey capture and Polish's "Use" paste-back (both via clipboard + simulated keystrokes)
 - `pystray` and `Pillow` for system tray
 - `loguru` for logging
@@ -218,7 +240,8 @@ Copy-button-only. Clipboard is otherwise only touched when you explicitly click 
 
 - Local SQLite database and log files are stored in `~/.grammar-ai/`.
 - History entries include original text, polished text, tone, and timestamp.
-- API keys are stored locally in the app database.
+- API keys are stored locally in the app database. The Local Claude method stores no key; Claude
+  Code keeps its own login.
 
 ---
 

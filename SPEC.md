@@ -46,8 +46,17 @@ Windows only. No browser extension, no Linux/macOS support at this time.
 
 ### Settings
 
-- OpenAI-compatible API configuration: base URL, model, API key (any provider - Groq, OpenAI,
-  etc.).
+- LLM authentication method, one of:
+  - **LLM API Key based** (default): OpenAI-compatible API configuration - base URL, model, API
+    key (any provider - Groq, OpenAI, etc.).
+  - **Local Claude based**: the user's own installed and signed-in Claude Code CLI
+    (`claude.exe`, on PATH or in `~/.local/bin`), driven through the Claude Agent SDK. No key is
+    stored by the app. The model is picked from a fixed list (Haiku, the default; Sonnet; Opus),
+    each shown with a one-line description. Up to two primed CLI processes (Polish and
+    Translate) are kept warm in the background so calls skip CLI startup; they are closed on
+    quit and when switching back to the API key method.
+- Test Connection checks whichever method is selected (for Local Claude: the CLI is found and
+  signed in).
 - Goal selection for Polish generation, optional free-text context to steer output.
 - Polish output language and Translate target language (independently configurable).
 - UI language (en/es/fr/de/ja/ko), independent of both output languages.
@@ -115,8 +124,9 @@ for real text-editing surfaces.
 
 ## Data storage
 
-- SQLite at `~/.grammar-ai/data.db`: settings (including the API key, stored in plaintext) and
-  Polish history.
+- SQLite at `~/.grammar-ai/data.db`: settings (including the API key, stored in plaintext, and
+  the chosen LLM authentication method and Claude model) and Polish history. Local Claude
+  stores no credentials; the CLI keeps its own login.
 - Logs at `~/.grammar-ai/grammar_ai.log` (rotating, 10 MB) and `~/.grammar-ai/error.log`
   (startup-failure crash dump).
 
