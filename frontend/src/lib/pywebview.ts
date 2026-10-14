@@ -13,10 +13,15 @@ export interface ToneInfo {
   label: string;
 }
 
+// "api_key": OpenAI-compatible endpoint; "claude_local": the local, signed-in Claude Code CLI.
+export type AuthMethod = "api_key" | "claude_local";
+
 export interface AppConfig {
+  auth_method: AuthMethod;
   base_url: string;
   model: string;
   api_key: string;
+  claude_model: string;
   output_language: string;
   context: string;
 }
@@ -52,9 +57,11 @@ export interface Bootstrap {
 }
 
 export interface SettingsPayload {
+  authMethod: AuthMethod;
   baseUrl: string;
   model: string;
   apiKey: string;
+  claudeModel: string;
   outputLanguage: string;
   translateLanguage: string;
   uiLanguage: string;
