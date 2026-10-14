@@ -35,7 +35,7 @@ export function usePolish(onError: (message: string) => void) {
 
   const run = useCallback(
     (text: string) => {
-      if (!boot.config.api_key) {
+      if (boot.config.auth_method === "api_key" && !boot.config.api_key) {
         void alert(boot.strings.NO_API_KEY + "\n\n" + boot.strings.CONFIGURE_API_KEY);
         return;
       }

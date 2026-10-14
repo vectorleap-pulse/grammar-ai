@@ -38,7 +38,11 @@ oxlint (see `frontend/package.json`), so this workflow sets up pnpm/Node too, sa
 `build-release.yml` below. `.github/workflows/build-release.yml` is a manual (`workflow_dispatch`)
 job on `windows-latest` that bumps the version, sets up pnpm/Node, builds via `build.py` (which
 builds the frontend first), packages with Inno Setup (`installer.iss`), and publishes a GitHub
-Release.
+Release. Its notes come from `.github/scripts/generate_release_notes.py` (template:
+`media/release-note-template.md`): merged PR titles and the commits since the previous tag,
+grouped by conventional-commit type, under optional hand-written highlights (the workflow's
+`release_notes` input). Preview locally with
+`uv run python .github/scripts/generate_release_notes.py --new-version X.Y.Z --print`.
 
 ## Architecture
 
@@ -180,12 +184,57 @@ table (all `Msg` members) once at load, and components render from that dict via
   gives up well inside a typical wait. Other 4xx responses (wrong key, unknown model) are not
   retried at all (`_is_retryable()`), and `Api` turns failures into a readable, localized
   message for the error dialog (`_describe_llm_error()`) instead of the SDK's debug string.
+  `check_connection()` returns a success message and raises on failure, for either auth
+  method; `Api.test_connection()` shows just the localized cause (`_llm_error_summary()`,
+  falling back to the raw error), since the Settings status line is a single line.
   A run's final push is gated on `Api._end_job()` returning True, decided under the same lock
   `_begin_job()` swaps jobs under, so a run is either finished or terminated, never both. The
   "human-written output" setting appends
   `_human_written_rules()` to the system prompt of both (kept short: it rides on every
   request) and runs results through `_strip_machine_tells()`, which removes the punctuation
   tells models emit despite the instruction (curly quotes, dashes, semicolons).
+  Settings offers two LLM authentication methods (`AppConfig.auth_method`, the `AuthMethod`
+  StrEnum in `app/schemas/models.py`): "LLM API Key based" (`AuthMethod.API_KEY`, the
+  OpenAI-compatible client above, the default) and "Local Claude based"
+  (`AuthMethod.CLAUDE_LOCAL`), which `polish_text()`/`translate_text()`/`check_connection()` route to
+  `claude_local.py` instead. That module is imported lazily, so the SDK only loads once the
+  method is chosen.
+- `claude_local.py` - the "Local Claude based" backend: runs the same prompts through the
+  Claude Agent SDK (`claude-agent-sdk`), driving the user's own installed and signed-in
+  `claude.exe` (found on PATH or at `~/.local/bin/claude.exe`), never the CLI bundled inside the
+  SDK wheel. The app stores no key for it; the CLI's own login is used. Each call is a bare
+  single turn: `tools=[]`, `setting_sources=[]`, strict MCP config, thinking off, temp-dir cwd.
+  The model is picked from a fixed dropdown (the `ClaudeModel` StrEnum in
+  `app/schemas/models.py`: the `haiku` / `sonnet` / `opus` aliases, which the CLI resolves to
+  each family's current model). Values from the DB or the page go through
+  `AuthMethod.parse()` / `ClaudeModel.parse()` (`load_config()`, `Api._config_from_payload()`),
+  which fall back to the default for anything unknown or missing.
+  Spawning `claude.exe` per call cost ~2s of startup plus ~1s of first-request overhead, so
+  `_Pool` keeps processes running: one per (CLI path, model, system prompt), at most 2 idle
+  (Polish and Translate), started and primed with one tiny real request (measured: a
+  `/clear`-only prime leaves the first real request ~1s slower) by `llm.prewarm()` at launch
+  and after Settings are saved (saving with the API key method instead closes any idle
+  processes left from an earlier local Claude setting). After every call the process is `/clear`ed in the background
+  before going idle again: the CLI keeps conversation history per process, and the SDK's
+  `session_id` does not separate it. The pool lives on its own event loop in a daemon thread
+  (an SDK client is bound to the loop it connected on); callers block on a
+  `run_coroutine_threadsafe` future, and cancelling the `CancelToken` cancels that future,
+  killing the process it was using (a fresh one is prewarmed in its place). A warm process
+  that died while idle is retried once on a cold one, which is then parked like any other.
+  A call cancelled while waiting on a still-starting warm process puts that process back
+  rather than dropping it (which would leak it). `Api.shutdown()` closes the idle
+  processes via `llm.shutdown()`, since the app's `os._exit()` skips the SDK's own atexit
+  cleanup. Test Connection uses a one-off process so its probe prompt doesn't take a pool
+  slot. The Settings model dropdown shows each model's description in its options only; the
+  closed trigger shows just the model name. The SDK passes no creation flags when it spawns the CLI, which from the windowed build would open a console window per
+  call, so the module routes the SDK transport's `anyio.open_process` through a shim adding
+  `CREATE_NO_WINDOW`. There is no `response_format`, so Polish's JSON is cut out of the reply
+  (`_json_object_text()`) and parsed with `strict=False` (Claude writes raw line breaks inside
+  JSON strings). Failures raise `ClaudeLocalError` with a `kind` (`ClaudeErrorKind.NOT_FOUND`/`AUTH`, also in
+  `app/schemas/models.py`, so `api.py` can compare against it without importing the SDK) that
+  `_describe_llm_error()` maps to its own localized messages. `build.py` collects only the
+  SDK's submodules (`--collect-submodules`, not `--collect-all`) so the ~250 MB bundled CLI
+  stays out of the build.
 
 **Important**: both hotkeys' capture (`app/core/hotkey.py`) and Polish's paste-back (`app/core/focus.py`)
 use the clipboard-blank/simulate-keys/poll/restore pattern, trading the same AV-heuristic risk
@@ -203,8 +252,8 @@ in the codebase uses the `uiautomation` package any more, and it has been droppe
 user-initiated pattern distinct from the programmatic capture/paste-back loops above.
 
 **`app/db/database.py`** — SQLite at `~/.grammar-ai/data.db` (see `app/config.py` for paths).
-Stores settings (including the API key, in plaintext) and Polish history (capped at
-`HISTORY_MAX_ENTRIES`, currently 1000); Translate results are not persisted.
+Stores settings (including the API key, in plaintext, the chosen LLM auth method and the Claude
+model) and Polish history (capped at `HISTORY_MAX_ENTRIES`, currently 1000); Translate results are not persisted.
 
 **`app/i18n.py`** — UI string table for en/es/fr/de/ja/ko, independent of the Polish output
 language and Translate target language (both separately configurable in Settings, see
@@ -217,6 +266,9 @@ resource-path logic (handles both PyInstaller's `sys._MEIPASS` and Nuitka's `__c
 ## Conventions
 
 - Do not use em-dashes in code, commit messages, or documentation in this repository.
+- Use StrEnums (`app/schemas/models.py`: `Tone`, `Goal`, `AuthMethod`, `ClaudeModel`, ...) for
+  fixed sets of values in Python rather than raw string literals; the frontend mirrors them as
+  TypeScript string-union types (`frontend/src/lib/pywebview.ts`).
 - Prefer Context7 (MCP) for looking up current library/API documentation rather than relying on
   training-data knowledge, particularly for the Windows-specific packages (`pyautogui`,
   `pyperclip`, `pystray`), `openai` SDK usage, and the frontend stack (Vite, Tailwind v4, shadcn/Base UI).

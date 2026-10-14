@@ -55,9 +55,11 @@ export function BootstrapProvider({ children }: { children: ReactNode }) {
           ...prev,
           config: {
             ...prev.config,
+            auth_method: payload.authMethod,
             base_url: payload.baseUrl,
             model: payload.model,
             api_key: payload.apiKey,
+            claude_model: payload.claudeModel,
             output_language: outputLanguage,
             context: payload.context,
           },

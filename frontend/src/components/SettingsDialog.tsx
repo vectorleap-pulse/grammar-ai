@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { api, type SettingsPayload } from "@/lib/pywebview";
+import { api, type AuthMethod, type SettingsPayload } from "@/lib/pywebview";
 import { useBootstrap } from "@/hooks/useBootstrap";
 import { useAlertConfirm } from "@/hooks/useAlertConfirm";
 import { statusColorClass } from "@/lib/status";
@@ -25,9 +25,15 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
   const uiLabelForCode = () =>
     Object.keys(boot.uiLanguageMap).find((k) => boot.uiLanguageMap[k] === boot.uiLanguageCode) || "English";
 
+  const [authMethod, setAuthMethod] = useState<AuthMethod>(boot.config.auth_method);
   const [baseUrl, setBaseUrl] = useState(boot.config.base_url);
   const [model, setModel] = useState(boot.config.model);
   const [apiKey, setApiKey] = useState(boot.config.api_key);
+  const knownClaudeModel = () =>
+    boot.claudeModels.some((m) => m.value === boot.config.claude_model)
+      ? boot.config.claude_model
+      : boot.claudeModels[0]?.value || "haiku";
+  const [claudeModel, setClaudeModel] = useState(knownClaudeModel());
   const [outputLanguage, setOutputLanguage] = useState(outputLanguageLabel());
   const [translateLanguage, setTranslateLanguage] = useState(boot.translateLanguage);
   const [uiLanguage, setUiLanguage] = useState(uiLabelForCode());
@@ -43,9 +49,11 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
   // Re-snapshot current values each time the dialog opens (app.js's openSettings()).
   useEffect(() => {
     if (!open) return;
+    setAuthMethod(boot.config.auth_method);
     setBaseUrl(boot.config.base_url);
     setModel(boot.config.model);
     setApiKey(boot.config.api_key);
+    setClaudeModel(knownClaudeModel());
     setOutputLanguage(outputLanguageLabel());
     setTranslateLanguage(boot.translateLanguage);
     setUiLanguage(uiLabelForCode());
@@ -60,9 +68,11 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
   }, [open]);
 
   const collect = (): SettingsPayload => ({
+    authMethod,
     baseUrl,
     model,
     apiKey,
+    claudeModel,
     outputLanguage,
     translateLanguage,
     uiLanguage,
@@ -73,6 +83,11 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
     context,
     goals,
   });
+
+  const authMethodLabels: Record<AuthMethod, string> = {
+    api_key: boot.strings.AUTH_API_KEY,
+    claude_local: boot.strings.AUTH_CLAUDE_LOCAL,
+  };
 
   const toggleGoal = (value: string, checked: boolean) => {
     setGoals((prev) => (checked ? [...prev, value] : prev.filter((g) => g !== value)));
@@ -117,15 +132,59 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
         <div className="flex min-h-0 flex-1 flex-col gap-2">
           <div className="flex-1 min-h-0 overflow-y-auto pr-1">
             <div className="flex flex-col gap-2">
-              <Field label={boot.strings.BASE_URL}>
-                <Input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
+              <Field label={boot.strings.AUTH_METHOD}>
+                <Select
+                  value={authMethod}
+                  onValueChange={(v) => v !== null && setAuthMethod(v as AuthMethod)}
+                >
+                  <SelectTrigger size="sm" className="w-full">
+                    <SelectValue>
+                      {(value: string | null) => authMethodLabels[value as AuthMethod]}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(Object.keys(authMethodLabels) as AuthMethod[]).map((method) => (
+                      <SelectItem key={method} value={method}>
+                        {authMethodLabels[method]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </Field>
-              <Field label={boot.strings.MODEL}>
-                <Input value={model} onChange={(e) => setModel(e.target.value)} />
-              </Field>
-              <Field label={boot.strings.API_KEY}>
-                <Input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} />
-              </Field>
+              {authMethod === "api_key" ? (
+                <>
+                  <Field label={boot.strings.BASE_URL}>
+                    <Input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
+                  </Field>
+                  <Field label={boot.strings.MODEL}>
+                    <Input value={model} onChange={(e) => setModel(e.target.value)} />
+                  </Field>
+                  <Field label={boot.strings.API_KEY}>
+                    <Input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} />
+                  </Field>
+                </>
+              ) : (
+                <Field label={boot.strings.CLAUDE_MODEL}>
+                  <Select value={claudeModel} onValueChange={(v) => v !== null && setClaudeModel(v)}>
+                    <SelectTrigger size="sm" className="w-full">
+                      <SelectValue>
+                        {(value: string | null) => boot.claudeModels.find((c) => c.value === value)?.label}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {boot.claudeModels.map((m) => (
+                        <SelectItem key={m.value} value={m.value}>
+                          <div className="flex flex-col">
+                            <span>{m.label}</span>
+                            <span className="text-xs text-muted-foreground">{m.description}</span>
+                          </div>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="mt-1 text-xs text-muted-foreground">{boot.strings.CLAUDE_LOCAL_HINT}</p>
+                </Field>
+              )}
 
               <Field label={boot.strings.POLISH_LANGUAGE}>
                 <LanguageSelect

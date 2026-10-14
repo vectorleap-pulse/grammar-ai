@@ -38,7 +38,15 @@ from app.core import single_instance, updater
 from app.core.autorun import configure_autorun
 from app.core.focus import PasteOutcome, bring_to_foreground, restore_focus_and_paste
 from app.core.hotkey import MOD_ALT, MOD_CONTROL, HotkeyManager
-from app.core.llm import Cancelled, CancelToken, check_connection, polish_text, translate_text
+from app.core.llm import (
+    Cancelled,
+    CancelToken,
+    check_connection,
+    polish_text,
+    prewarm,
+    translate_text,
+)
+from app.core.llm import shutdown as shutdown_llm
 from app.db.database import (
     clear_history,
     get_history_count,
@@ -66,7 +74,7 @@ from app.db.database import (
     save_ui_language,
 )
 from app.i18n import Msg, goal_description, goal_name, t, tone_name
-from app.schemas.models import AppConfig, Goal, Tone
+from app.schemas.models import AppConfig, AuthMethod, ClaudeErrorKind, ClaudeModel, Goal, Tone
 
 try:
     import pyperclip
@@ -80,30 +88,50 @@ _TYPING_SPEED_LABELS = {
     "super_fast": Msg.TYPING_SPEED_SUPER_FAST,
 }
 
+_CLAUDE_MODEL_DESCRIPTIONS = {
+    ClaudeModel.HAIKU: Msg.CLAUDE_MODEL_HAIKU,
+    ClaudeModel.SONNET: Msg.CLAUDE_MODEL_SONNET,
+    ClaudeModel.OPUS: Msg.CLAUDE_MODEL_OPUS,
+}
+
 # How long a hotkey capture waits for the page to finish loading before giving up.
 _PAGE_READY_TIMEOUT_SECONDS = 15.0
 
 
+def _llm_error_summary(exc: Exception) -> str:
+    """What went wrong and what to do about it, in the UI language, or "" for a
+    failure with no known cause."""
+    status = getattr(exc, "status_code", None)
+    # Local Claude errors carry a `kind` (see claude_local.ClaudeLocalError) - read
+    # off the instance so this module never has to import the SDK.
+    kind = getattr(exc, "kind", None)
+    if isinstance(exc, json.JSONDecodeError):
+        return t(Msg.ERR_BAD_RESPONSE)
+    if kind == ClaudeErrorKind.NOT_FOUND:
+        return t(Msg.ERR_CLAUDE_NOT_FOUND)
+    if kind == ClaudeErrorKind.AUTH:
+        return t(Msg.ERR_CLAUDE_AUTH)
+    if status in (401, 403):
+        return t(Msg.ERR_AUTH)
+    if status == 404:
+        return t(Msg.ERR_NOT_FOUND)
+    if status == 429:
+        return t(Msg.ERR_RATE_LIMIT)
+    if isinstance(exc, APIConnectionError):
+        return t(Msg.ERR_CONNECTION)
+    return ""
+
+
 def _describe_llm_error(exc: Exception) -> str:
-    """Error text for the page: what went wrong and what to do about it, in the UI
-    language, followed by the provider's own message when there is one.
+    """Error text for the page: `_llm_error_summary()`, followed by the provider's
+    own message when there is one.
 
     `str(exc)` alone is the SDK's debugging form (`Error code: 401 - {'error': ...}`)
     or, for a reply that isn't the JSON Polish asked for, a parser position.
     """
-    status = getattr(exc, "status_code", None)
     if isinstance(exc, json.JSONDecodeError):
         return t(Msg.ERR_BAD_RESPONSE)
-    if status in (401, 403):
-        summary = t(Msg.ERR_AUTH)
-    elif status == 404:
-        summary = t(Msg.ERR_NOT_FOUND)
-    elif status == 429:
-        summary = t(Msg.ERR_RATE_LIMIT)
-    elif isinstance(exc, APIConnectionError):
-        summary = t(Msg.ERR_CONNECTION)
-    else:
-        summary = ""
+    summary = _llm_error_summary(exc)
 
     body = getattr(exc, "body", None)
     detail = ""
@@ -155,6 +183,7 @@ class Api:
         self._polish_hotkey.enable()
         self._translate_hotkey.enable()
         threading.Thread(target=self._poll_show_signal, daemon=True).start()
+        self._prewarm_llm()
 
         if self._update_check_thread is not None and self._update_check_thread.is_alive():
             self._update_check_stop.set()
@@ -169,6 +198,19 @@ class Api:
         self._polish_hotkey.disable()
         self._translate_hotkey.disable()
         self._update_check_stop.set()
+        shutdown_llm()
+
+    def _prewarm_llm(self) -> None:
+        """Warm local Claude's processes for the current settings (see llm.prewarm).
+        On a thread: the first call imports the Claude Agent SDK, which takes a moment.
+        """
+        config = self._config
+        lang_label = load_translate_language()
+        threading.Thread(
+            target=prewarm,
+            args=(config, OUTPUT_LANGUAGES.get(lang_label, lang_label), load_human_written()),
+            daemon=True,
+        ).start()
 
     @property
     def is_restarting(self) -> bool:
@@ -372,6 +414,14 @@ class Api:
             "humanType": load_human_type(),
             "humanWritten": load_human_written(),
             "typingSpeed": load_typing_speed(),
+            "claudeModels": [
+                {
+                    "value": model.value,
+                    "label": model.value.capitalize(),
+                    "description": t(_CLAUDE_MODEL_DESCRIPTIONS[model]),
+                }
+                for model in ClaudeModel
+            ],
             "typingSpeeds": [
                 {"value": speed, "label": t(_TYPING_SPEED_LABELS[speed])} for speed in TYPING_SPEEDS
             ],
@@ -382,23 +432,29 @@ class Api:
 
     # ------------------------------------------------------------------ settings
 
+    @staticmethod
+    def _config_from_payload(payload: dict) -> AppConfig:
+        label = (payload.get("outputLanguage") or "").strip()
+        output_language = OUTPUT_LANGUAGES.get(label, label) or "English"
+        return AppConfig(
+            auth_method=AuthMethod.parse(payload.get("authMethod")),
+            base_url=(payload.get("baseUrl") or "").strip(),
+            model=(payload.get("model") or "").strip(),
+            api_key=(payload.get("apiKey") or "").strip(),
+            claude_model=ClaudeModel.parse(payload.get("claudeModel")),
+            output_language=output_language,
+            context=(payload.get("context") or "").strip(),
+        )
+
     def save_settings(self, payload: dict) -> dict:
         try:
-            label = (payload.get("outputLanguage") or "").strip()
-            output_language = OUTPUT_LANGUAGES.get(label, label) or "English"
-            config = AppConfig(
-                base_url=(payload.get("baseUrl") or "").strip(),
-                model=(payload.get("model") or "").strip(),
-                api_key=(payload.get("apiKey") or "").strip(),
-                output_language=output_language,
-                context=(payload.get("context") or "").strip(),
-            )
+            config = self._config_from_payload(payload)
         except Exception as e:
             return {"ok": False, "error": str(e)}
 
-        if not config.api_key:
+        if config.missing_api_key:
             return {"ok": False, "error": t(Msg.API_KEY_REQUIRED)}
-        if not config.model:
+        if config.auth_method == AuthMethod.API_KEY and not config.model:
             return {"ok": False, "error": t(Msg.MODEL_REQUIRED)}
 
         goal_values = payload.get("goals") or []
@@ -423,20 +479,18 @@ class Api:
         ui_lang = UI_LANGUAGES.get(payload.get("uiLanguage", ""), "en")
         save_ui_language(ui_lang)
 
+        self._prewarm_llm()
         logger.info("Settings saved and applied")
         return {"ok": True, "restartRequired": ui_lang != prev_ui_lang}
 
     def test_connection(self, payload: dict) -> dict:
-        label = (payload.get("outputLanguage") or "").strip()
-        output_language = OUTPUT_LANGUAGES.get(label, label) or "English"
-        config = AppConfig(
-            base_url=(payload.get("baseUrl") or "").strip(),
-            model=(payload.get("model") or "").strip(),
-            api_key=(payload.get("apiKey") or "").strip(),
-            output_language=output_language,
-        )
-        ok, message = check_connection(config)
-        return {"ok": ok, "message": message}
+        try:
+            return {"ok": True, "message": check_connection(self._config_from_payload(payload))}
+        except Exception as e:
+            logger.warning(f"Connection test failed: {e}")
+            # The same localized cause Polish/Translate show, but one line only: the
+            # Settings status line doesn't wrap paragraphs.
+            return {"ok": False, "message": _llm_error_summary(e) or str(e)}
 
     def save_theme_setting(self, theme: str) -> dict:
         try:
@@ -532,7 +586,7 @@ class Api:
     def polish(self, text: str, tone_value: str) -> dict:
         if not text.strip():
             return {"ok": False, "error": "empty"}
-        if not self._config.api_key:
+        if self._config.missing_api_key:
             return {"ok": False, "error": "no_api_key"}
 
         try:
@@ -623,7 +677,7 @@ class Api:
         if not text.strip():
             return {"ok": False, "error": "empty"}
         config = load_config()
-        if not config.api_key:
+        if config.missing_api_key:
             return {"ok": False, "error": "no_api_key"}
 
         lang_label = load_translate_language()
