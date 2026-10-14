@@ -1,9 +1,9 @@
 ## What's Changed
 
-This release includes various improvements and bug fixes.
+{{highlights}}
 
-### Version
-- Bumped to {{version}}
+{{changes}}
 
-### Build
-- Built executable for Windows
+### Release
+- Version {{version}}
+- Windows x64 installer

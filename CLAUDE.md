@@ -38,7 +38,11 @@ oxlint (see `frontend/package.json`), so this workflow sets up pnpm/Node too, sa
 `build-release.yml` below. `.github/workflows/build-release.yml` is a manual (`workflow_dispatch`)
 job on `windows-latest` that bumps the version, sets up pnpm/Node, builds via `build.py` (which
 builds the frontend first), packages with Inno Setup (`installer.iss`), and publishes a GitHub
-Release.
+Release. Its notes come from `.github/scripts/generate_release_notes.py` (template:
+`media/release-note-template.md`): merged PR titles and the commits since the previous tag,
+grouped by conventional-commit type, under optional hand-written highlights (the workflow's
+`release_notes` input). Preview locally with
+`uv run python .github/scripts/generate_release_notes.py --new-version X.Y.Z --print`.
 
 ## Architecture
 

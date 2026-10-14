@@ -12,6 +12,11 @@ on:
         - patch
         - minor
         - major
+      release_notes:
+        description: 'Highlights placed above the generated change list (optional, markdown)'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: write
@@ -81,6 +86,8 @@ jobs:
 
     - name: Generate release notes
       id: release_notes
+      env:
+        RELEASE_NOTES: ${{ github.event.inputs.release_notes }}
       run: uv run python .github/scripts/generate_release_notes.py --new-version "${{ steps.bump_version.outputs.new_version }}"
 
     - name: Create Release
