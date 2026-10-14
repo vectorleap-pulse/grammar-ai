@@ -9,7 +9,6 @@ dependencies only load once the user actually picks this method.
 import asyncio
 import concurrent.futures
 import shutil
-import subprocess
 import tempfile
 import threading
 from collections import OrderedDict
@@ -47,6 +46,11 @@ class ClaudeLocalError(Exception):
         self.status_code = status_code
 
 
+# subprocess.CREATE_NO_WINDOW, spelled out: the stdlib only defines it on Windows, and
+# CI type-checks on Linux.
+_CREATE_NO_WINDOW = 0x08000000
+
+
 class _NoWindowAnyio:
     """Stand-in for the `anyio` module inside the SDK's subprocess transport that
     adds CREATE_NO_WINDOW to every process it opens.
@@ -63,7 +67,7 @@ class _NoWindowAnyio:
 
     @staticmethod
     async def open_process(*args: Any, **kwargs: Any) -> Any:
-        kwargs["creationflags"] = kwargs.get("creationflags", 0) | subprocess.CREATE_NO_WINDOW
+        kwargs["creationflags"] = kwargs.get("creationflags", 0) | _CREATE_NO_WINDOW
         return await anyio.open_process(*args, **kwargs)
 
 
