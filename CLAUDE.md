@@ -193,6 +193,12 @@ table (all `Msg` members) once at load, and components render from that dict via
   should still read as an everyday native sentence. Translate adds the same voice only with "human-written
   output" on. A longer rule-heavy version made models invent content, so swap an example
   rather than add a rule, and check changes against real model output.
+  The source text is kept apart from the instructions: `_fence()` wraps it in <draft> tags,
+  `_DRAFT_RULE` says nothing in it is addressed to the model, and the task always comes after
+  it. The Claude CLI injects its own environment notes into the user message, so the prompt
+  must never say "the user's message". Translate replies come back inside <translation> tags
+  (`_translation_text()`), which drops any added comment. `_TONE_HINTS` is sent with the tone
+  name, since a bare "formal" gives stock business phrases.
   A run's final push is gated on `Api._end_job()` returning True, decided under the same lock
   `_begin_job()` swaps jobs under, so a run is either finished or terminated, never both. The
   "human-written output" setting appends

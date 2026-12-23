@@ -28,7 +28,7 @@ VOICE_EXAMPLES: dict[str, str] = {
 """,
     "italian": """
 "La informo che il report non è ancora stato completato e verrà inviato in serata." -> "Il report non è ancora pronto. Lo mando stasera."
-"La prego di comunicarmi la Sua disponibilità per un colloquio." -> "Fammi sapere quando sei libero."
+"La prego di comunicarmi la Sua disponibilità per un colloquio." -> "Fammi sapere quando hai tempo."
 "I checked the logs but still can not find the reason of the crash." -> "Ho guardato i log ma ancora non capisco perché va in crash."
 """,
     "portuguese": """
@@ -86,12 +86,12 @@ VOICE_EXAMPLES: dict[str, str] = {
 "あなたがいつ時間があるか教えていただけますでしょうか。" -> "いつ空いてますか？"
 "I checked the logs but still can not find the reason of the crash." -> "ログ見たんですけど、なんで落ちるのかまだ分からないです。"
 """,
-    "korean": """- Drop pronouns like 저는 and 당신 when they're obvious. Use 해요체, or 합니다체 when the tone is formal, and don't mix them.
+    "korean": """- Drop pronouns like 저는 and 당신 when they're obvious. Use 해요체. When the tone is formal use 합니다체, though 알려주세요 or 봐주세요 for requests is still fine.
 "해당 이슈에 대하여 확인을 진행한 후 공유드리도록 하겠습니다." -> "이슈 확인해보고 공유드릴게요."
 "저는 당신이 언제 시간이 가능한지 알고 싶습니다." -> "언제 시간 되세요?"
 "I checked the logs but still can not find the reason of the crash." -> "로그 봤는데 왜 죽는지 아직 모르겠어요."
 """,
-    "vietnamese": """
+    "vietnamese": """- The writer is tôi when the tone is formal and mình otherwise, unless the draft already uses em, anh or chị.
 "Tôi xin thông báo rằng báo cáo hiện vẫn chưa được hoàn thành và sẽ được gửi vào buổi tối." -> "Báo cáo vẫn chưa xong, tối nay mình gửi nhé."
 "Vui lòng thông báo cho tôi biết thời gian bạn có thể trao đổi." -> "Khi nào bạn rảnh thì nhắn mình nhé."
 "I checked the logs but still can not find the reason of the crash." -> "Mình xem log rồi mà vẫn chưa biết sao nó bị crash."
