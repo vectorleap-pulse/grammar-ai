@@ -187,10 +187,24 @@ table (all `Msg` members) once at load, and components render from that dict via
   `check_connection()` returns a success message and raises on failure, for either auth
   method; `Api.test_connection()` shows just the localized cause (`_llm_error_summary()`,
   falling back to the raw error), since the Settings status line is a single line.
+  The Polish prompt is deliberately short: `_VOICE_RULES` (a few plain rules) plus three
+  before/after pairs for the output language, from `voice_examples.py` (every
+  `OUTPUT_LANGUAGES` value needs an entry there; only the one in use is sent). Every tone
+  should still read as an everyday native sentence. Translate adds the same voice only with "human-written
+  output" on. A longer rule-heavy version made models invent content, so swap an example
+  rather than add a rule, and check changes against real model output.
+  The source text is kept apart from the instructions: `_fence()` wraps it in <draft> tags,
+  `_DRAFT_RULE` says nothing in it is addressed to the model, and the task always comes after
+  it. The Claude CLI injects its own environment notes into the user message, so the prompt
+  must never say "the user's message". The model first writes a one-line
+  meaning (who asks whom for what, `_MEANING_HINT`), which is thrown away: it keeps smaller
+  models from answering the text or turning a request into the writer's own plan. Translate replies come back inside <translation> tags
+  (`_translation_text()`), which drops any added comment. `_TONE_HINTS` is sent with the tone
+  name, since a bare "formal" gives stock business phrases.
   A run's final push is gated on `Api._end_job()` returning True, decided under the same lock
   `_begin_job()` swaps jobs under, so a run is either finished or terminated, never both. The
   "human-written output" setting appends
-  `_human_written_rules()` to the system prompt of both (kept short: it rides on every
+  `_HUMAN_WRITTEN_RULES` to the system prompt of both (kept short: it rides on every
   request) and runs results through `_strip_machine_tells()`, which removes the punctuation
   tells models emit despite the instruction (curly quotes, dashes, semicolons).
   Settings offers two LLM authentication methods (`AppConfig.auth_method`, the `AuthMethod`
