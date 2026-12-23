@@ -187,10 +187,15 @@ table (all `Msg` members) once at load, and components render from that dict via
   `check_connection()` returns a success message and raises on failure, for either auth
   method; `Api.test_connection()` shows just the localized cause (`_llm_error_summary()`,
   falling back to the raw error), since the Settings status line is a single line.
+  The Polish prompt is deliberately short: `_VOICE_RULES` (a few plain rules) plus three
+  before/after pairs per language in `_VOICE_EXAMPLES` (English and Korean so far; other
+  languages get the rules only). Translate adds the same voice only with "human-written
+  output" on. A longer rule-heavy version made models invent content, so swap an example
+  rather than add a rule, and check changes against real model output.
   A run's final push is gated on `Api._end_job()` returning True, decided under the same lock
   `_begin_job()` swaps jobs under, so a run is either finished or terminated, never both. The
   "human-written output" setting appends
-  `_human_written_rules()` to the system prompt of both (kept short: it rides on every
+  `_HUMAN_WRITTEN_RULES` to the system prompt of both (kept short: it rides on every
   request) and runs results through `_strip_machine_tells()`, which removes the punctuation
   tells models emit despite the instruction (curly quotes, dashes, semicolons).
   Settings offers two LLM authentication methods (`AppConfig.auth_method`, the `AuthMethod`
