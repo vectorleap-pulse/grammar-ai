@@ -188,8 +188,9 @@ table (all `Msg` members) once at load, and components render from that dict via
   method; `Api.test_connection()` shows just the localized cause (`_llm_error_summary()`,
   falling back to the raw error), since the Settings status line is a single line.
   The Polish prompt is deliberately short: `_VOICE_RULES` (a few plain rules) plus three
-  before/after pairs per language in `_VOICE_EXAMPLES` (English and Korean so far; other
-  languages get the rules only). Translate adds the same voice only with "human-written
+  before/after pairs for the output language, from `voice_examples.py` (every
+  `OUTPUT_LANGUAGES` value needs an entry there; only the one in use is sent). Every tone
+  should still read as an everyday native sentence. Translate adds the same voice only with "human-written
   output" on. A longer rule-heavy version made models invent content, so swap an example
   rather than add a rule, and check changes against real model output.
   A run's final push is gated on `Api._end_job()` returning True, decided under the same lock

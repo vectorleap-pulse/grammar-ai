@@ -8,6 +8,7 @@ from loguru import logger
 from openai import OpenAI, OpenAIError
 
 from app.config import GOALS as ALL_GOALS
+from app.core.voice_examples import VOICE_EXAMPLES
 from app.schemas.models import AppConfig, AuthMethod, Goal, PolishedText, Tone
 
 
@@ -69,7 +70,7 @@ def _is_english(language: str) -> bool:
 
 
 # Shared by Polish and by Translate's human-written mode. Kept to a few plain rules and
-# three examples on purpose: a longer prompt (word lists, per-tone rules, exceptions to
+# three examples (voice_examples.py) on purpose: a longer prompt (word lists, per-tone rules, exceptions to
 # exceptions) made models invent content and follow the rules instead of the text. The
 # examples carry most of the effect, so prefer swapping one over adding a rule.
 _VOICE_RULES = """- Say what the writer means the way a native would put it. Don't just fix the original sentence.
@@ -78,26 +79,10 @@ _VOICE_RULES = """- Say what the writer means the way a native would put it. Don
 - Keep names, numbers, URLs, code and quoted text exactly as they are.
 - Keep every line break and list bullet where it is. Don't add dashes, semicolons, markdown or emoji."""
 
-_VOICE_EXAMPLES = {
-    "english": """
-Examples:
-"I checked it but still can not understand the reason of the crash." -> "I looked into it but still can't figure out why it's crashing."
-"Please inform me when you will be available for discuss." -> "Let me know when you're free to talk."
-"The report is not finished until now, I will send it in the evening." -> "The report isn't done yet. I'll send it tonight."
-""",
-    "korean": """- Drop pronouns like 저는 and 당신 when they're obvious. Use 해요체, or 합니다체 when the tone is formal, and don't mix them.
-
-Examples:
-"해당 이슈에 대하여 확인을 진행한 후 공유드리도록 하겠습니다." -> "이슈 확인해보고 공유드릴게요."
-"저는 당신이 언제 시간이 가능한지 알고 싶습니다." -> "언제 시간 되세요?"
-"I checked the logs but still can not find the reason of the crash." -> "로그 봤는데 왜 죽는지 아직 모르겠어요."
-""",
-}
-
 
 def _voice(language: str) -> str:
     key = "english" if _is_english(language) else language.strip().lower()
-    return f"{_VOICE_RULES}\n{_VOICE_EXAMPLES.get(key, '')}"
+    return f"{_VOICE_RULES}\n\nHow natives say it:\n{VOICE_EXAMPLES.get(key, '').strip()}\n"
 
 
 # Added when the "human-written output" setting is on.
@@ -131,7 +116,7 @@ def _build_system_prompt(language: str) -> str:
     return f"""Rewrite the user's message in {lang} so it reads like a {native} typed it to a coworker. If it is in another language, translate it.
 
 {_voice(lang)}
-The tone only sets how polite or relaxed it is. The goal only shifts the emphasis. Versions may come out nearly the same.
+Every version is an everyday sentence, whatever the tone. The tone only sets how polite or relaxed it is. The goal only shifts the emphasis. Versions may come out nearly the same.
 """
 
 
