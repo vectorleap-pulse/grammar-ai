@@ -196,7 +196,9 @@ table (all `Msg` members) once at load, and components render from that dict via
   The source text is kept apart from the instructions: `_fence()` wraps it in <draft> tags,
   `_DRAFT_RULE` says nothing in it is addressed to the model, and the task always comes after
   it. The Claude CLI injects its own environment notes into the user message, so the prompt
-  must never say "the user's message". Translate replies come back inside <translation> tags
+  must never say "the user's message". The model first writes a one-line
+  meaning (who asks whom for what, `_MEANING_HINT`), which is thrown away: it keeps smaller
+  models from answering the text or turning a request into the writer's own plan. Translate replies come back inside <translation> tags
   (`_translation_text()`), which drops any added comment. `_TONE_HINTS` is sent with the tone
   name, since a bare "formal" gives stock business phrases.
   A run's final push is gated on `Api._end_job()` returning True, decided under the same lock
